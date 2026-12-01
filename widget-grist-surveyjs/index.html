@@ -25,11 +25,29 @@
     #message h2 { color: var(--text); }
     #message .err { color: var(--bad); font-family: ui-monospace, monospace; }
     #after { text-align: center; padding: 16px; }
-    .lang-bar { display: flex; justify-content: flex-end; padding: 8px 12px 0; }
-    .lang-btn { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; cursor: pointer;
-      font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; }
-    .lang-btn:hover { border-color: var(--primary); color: var(--primary); }
-    .lang-flag { width: 22px; height: 15px; object-fit: cover; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+    /* menu de langue : en surimpression dans le coin du formulaire, sans bandeau */
+    .lang-wrap { position: relative; }
+    .lang-menu { position: absolute; top: 10px; right: 14px; z-index: 20; }
+    .lang-btn { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px 4px 8px; cursor: pointer;
+      font: inherit; font-size: 13px; color: var(--text); background: rgba(255,255,255,.85);
+      border: 1px solid var(--line); border-radius: 999px; backdrop-filter: blur(4px); }
+    .lang-btn:hover, .lang-btn[aria-expanded="true"] { border-color: var(--primary); color: var(--primary); }
+    .lang-caret { font-size: 10px; opacity: .7; }
+    .lang-flag { width: 20px; height: 14px; object-fit: cover; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.15); flex: none; }
+    .lang-code { min-width: 20px; padding: 1px 3px; border-radius: 3px; background: #eef1f4; font-size: 10px; font-weight: 600; text-align: center; color: var(--muted); }
+    .lang-list { position: absolute; right: 0; top: calc(100% + 6px); min-width: 170px; margin: 0; padding: 4px; list-style: none;
+      background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.14); }
+    .lang-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 10px; border: 0; border-radius: 6px;
+      background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+    .lang-item:hover { background: #f1f4f7; }
+    .lang-item.on { color: var(--primary); font-weight: 600; }
+    /* laisse la place du menu à droite du titre du formulaire */
+    .has-lang .sd-title, .has-lang .sd-header__text { padding-right: 170px; }
+    @media (max-width: 520px) {
+      .lang-menu { position: static; display: flex; justify-content: flex-end; padding: 6px 10px 0; }
+      .lang-list { right: 10px; }
+      .has-lang .sd-title, .has-lang .sd-header__text { padding-right: 0; }
+    }
 
     /* ---- configuration ---- */
     #config { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; z-index: 10; }

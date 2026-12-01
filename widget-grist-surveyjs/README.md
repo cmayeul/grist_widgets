@@ -30,9 +30,9 @@ Widget personnalisé Grist qui affiche un formulaire [SurveyJS](https://surveyjs
 
 ## Formulaires multilingues
 
-Si le JSON contient des textes dans au moins deux langues (titres, descriptions, choix, messages d'erreur écrits sous la forme `{"default": "English text", "fr": "Texte français"}`), un bouton de changement de langue apparaît en haut à droite du formulaire et de l'aperçu. Il bascule vers la langue suivante et affiche son drapeau (français, britannique pour l'anglais) et son nom dans sa propre langue (« English », « Français »). La langue d'ouverture se règle avec `"locale": "fr"` dans le JSON ou dans les options SurveyJS ; les réponses déjà saisies sont conservées lors du changement.
+Si le JSON contient des textes dans au moins deux langues (titres, descriptions, choix, messages d'erreur écrits sous la forme `{"default": "English text", "fr": "Texte français", "ar": "نص عربي"}`), un menu déroulant de langue apparaît en surimpression dans le coin supérieur droit du formulaire et de l'aperçu, sans bandeau supplémentaire. Il liste automatiquement toutes les langues trouvées dans le JSON : ajouter une nouvelle langue dans les textes suffit à la faire apparaître dans le menu. Chaque langue est affichée avec son nom dans sa propre langue et un drapeau pour le français, l'anglais (drapeau britannique), l'allemand, l'italien et l'espagnol, ou son code (AR…) pour les autres. Les réponses déjà saisies sont conservées au changement.
 
-Pour ne jamais afficher ce bouton, ajoutez `"showLanguageSwitch": false` dans les options SurveyJS (onglet Apparence).
+La langue d'ouverture se règle avec `"locale": "fr"` dans le JSON ou dans les options SurveyJS. Pour ne jamais afficher le menu, ajoutez `"showLanguageSwitch": false` dans les options SurveyJS (onglet Apparence).
 
 ## Listes liées (valeurs issues d'une autre table)
 

@@ -635,12 +635,16 @@
     return label.charAt(0).toUpperCase() + label.slice(1);
   }
 
-  // Drapeaux en SVG intégré (les émojis drapeaux ne s'affichent pas sous Windows)
+  // Drapeaux en SVG intégré (les émojis drapeaux ne s'affichent pas sous Windows).
+  // Pour une langue sans drapeau, le menu affiche son code (AR, DE…).
   var FLAG_SVG = {
     fr: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2"><rect width="1" height="2" fill="#0055A4"/><rect x="1" width="1" height="2" fill="#fff"/><rect x="2" width="1" height="2" fill="#EF4135"/></svg>',
-    gb: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 30"><clipPath id="s"><path d="M0,0v30h60v-30z"/></clipPath><clipPath id="t"><path d="M30,15h30v15zv15h-30zh-30v-15zv-15h30z"/></clipPath><g clip-path="url(#s)"><path d="M0,0v30h60v-30z" fill="#012169"/><path d="M0,0L60,30M60,0L0,30" stroke="#fff" stroke-width="6"/><path d="M0,0L60,30M60,0L0,30" clip-path="url(#t)" stroke="#C8102E" stroke-width="4"/><path d="M30,0v30M0,15h60" stroke="#fff" stroke-width="10"/><path d="M30,0v30M0,15h60" stroke="#C8102E" stroke-width="6"/></g></svg>'
+    gb: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 30"><clipPath id="s"><path d="M0,0v30h60v-30z"/></clipPath><clipPath id="t"><path d="M30,15h30v15zv15h-30zh-30v-15zv-15h30z"/></clipPath><g clip-path="url(#s)"><path d="M0,0v30h60v-30z" fill="#012169"/><path d="M0,0L60,30M60,0L0,30" stroke="#fff" stroke-width="6"/><path d="M0,0L60,30M60,0L0,30" clip-path="url(#t)" stroke="#C8102E" stroke-width="4"/><path d="M30,0v30M0,15h60" stroke="#fff" stroke-width="10"/><path d="M30,0v30M0,15h60" stroke="#C8102E" stroke-width="6"/></g></svg>',
+    de: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 5 3"><rect width="5" height="1" fill="#000"/><rect y="1" width="5" height="1" fill="#DD0000"/><rect y="2" width="5" height="1" fill="#FFCE00"/></svg>',
+    it: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2"><rect width="1" height="2" fill="#009246"/><rect x="1" width="1" height="2" fill="#fff"/><rect x="2" width="1" height="2" fill="#CE2B37"/></svg>',
+    es: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2"><rect width="3" height="2" fill="#AA151B"/><rect y="0.5" width="3" height="1" fill="#F1BF00"/></svg>'
   };
-  var FLAG_OF = { fr: 'fr', en: 'gb', '': 'gb' };
+  var FLAG_OF = { fr: 'fr', en: 'gb', de: 'de', it: 'it', es: 'es' };
 
   function flagImg(code) {
     var svg = FLAG_SVG[FLAG_OF[code]];
@@ -648,33 +652,54 @@
     return h('img', { class: 'lang-flag', alt: '', src: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg) });
   }
 
-  // Barre de langue affichée en haut du formulaire lorsque le JSON contient des textes
-  // dans au moins deux langues : un bouton avec le drapeau de la langue proposée.
+  // Menu déroulant des langues, posé en surimpression dans le coin supérieur droit du
+  // formulaire (aucun bandeau ajouté). Il liste toutes les langues présentes dans le JSON
+  // (getUsedLocales) : une nouvelle langue ajoutée au JSON apparaît donc automatiquement.
   // Désactivable avec "showLanguageSwitch": false dans les options SurveyJS.
-  function makeLanguageBar(model, opts) {
+  function makeLanguageMenu(model, opts) {
     if (opts && opts.showLanguageSwitch === false) return null;
     var locales;
     try { locales = model.getUsedLocales(); } catch (e) { return null; }
     if (!locales || locales.length < 2) return null;
-    function nextLocale() {
-      var i = locales.indexOf(model.locale || 'en');
-      return locales[(i + 1) % locales.length];
-    }
-    var btn = h('button', { type: 'button', class: 'lang-btn' });
+    function current() { return model.locale || 'en'; }
+    function chip(code) { return flagImg(code) || h('span', { class: 'lang-code', text: code.toUpperCase() }); }
+
+    var btn = h('button', { type: 'button', class: 'lang-btn', 'aria-haspopup': 'listbox', 'aria-expanded': 'false' });
+    var list = h('ul', { class: 'lang-list', role: 'listbox', hidden: true });
+    var root = h('div', { class: 'lang-menu' }, btn, list);
+
+    function close() { list.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+    function open() { list.hidden = false; btn.setAttribute('aria-expanded', 'true'); }
     function paint() {
-      var next = nextLocale();
       btn.innerHTML = '';
-      var flag = flagImg(next);
-      if (flag) btn.append(flag);
-      btn.append(h('span', { text: localeLabel(next) }));
-      btn.title = localeLabel(next);
+      btn.append(chip(current()), h('span', { class: 'lang-name', text: localeLabel(current()) }), h('span', { class: 'lang-caret', 'aria-hidden': 'true', html: '&#9662;' }));
+      list.innerHTML = '';
+      locales.forEach(function (code) {
+        var on = code === current();
+        var item = h('button', { type: 'button', class: 'lang-item' + (on ? ' on' : ''), role: 'option', 'aria-selected': on ? 'true' : 'false' },
+          chip(code), h('span', { text: localeLabel(code) }));
+        item.addEventListener('click', function () { model.locale = code; paint(); close(); btn.focus(); });
+        list.append(h('li', {}, item));
+      });
     }
-    btn.addEventListener('click', function () {
-      model.locale = nextLocale();
-      paint();
+
+    btn.addEventListener('click', function () { if (list.hidden) open(); else close(); });
+    root.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { close(); btn.focus(); }
     });
+    function outside(e) {
+      if (!root.isConnected) { document.removeEventListener('click', outside); return; }
+      if (!root.contains(e.target)) close();
+    }
+    document.addEventListener('click', outside);
     paint();
-    return h('div', { class: 'lang-bar' }, btn);
+    return root;
+  }
+
+  // Enveloppe le conteneur du formulaire et y place le menu de langue en surimpression
+  function withLanguageMenu(model, opts, holder) {
+    var menu = makeLanguageMenu(model, opts);
+    return h('div', { class: 'lang-wrap' + (menu ? ' has-lang' : '') }, menu, holder);
   }
 
   function createModel(cfg, data) {
@@ -768,9 +793,7 @@
 
     // conteneur neuf à chaque rendu : évite de réutiliser l'arbre interne d'un rendu précédent
     var holder = h('div');
-    var bar = makeLanguageBar(model, cfg.surveyOptions);
-    if (bar) host.append(bar);
-    host.append(holder);
+    host.append(withLanguageMenu(model, cfg.surveyOptions, holder));
     model.render(holder);
   }
 
@@ -1566,9 +1589,7 @@
         } catch (e) { options.showSaveError(e.message); }
       });
       var holder = h('div');
-      var bar = makeLanguageBar(m, S.draft.surveyOptions);
-      if (bar) host.append(bar);
-      host.append(holder);
+      host.append(withLanguageMenu(m, S.draft.surveyOptions, holder));
       m.render(holder);
     } catch (e) {
       host.append(h('p', { class: 'status bad', text: e.message }));
