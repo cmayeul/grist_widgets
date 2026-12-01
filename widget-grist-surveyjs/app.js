@@ -635,26 +635,46 @@
     return label.charAt(0).toUpperCase() + label.slice(1);
   }
 
-  // Bouton de changement de langue, ajouté à la barre de navigation lorsque le JSON
-  // contient des textes dans au moins deux langues. Désactivable avec
-  // "showLanguageSwitch": false dans les options SurveyJS.
-  function addLanguageSwitch(model, opts) {
-    if (opts && opts.showLanguageSwitch === false) return;
+  // Drapeaux en SVG intégré (les émojis drapeaux ne s'affichent pas sous Windows)
+  var FLAG_SVG = {
+    fr: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2"><rect width="1" height="2" fill="#0055A4"/><rect x="1" width="1" height="2" fill="#fff"/><rect x="2" width="1" height="2" fill="#EF4135"/></svg>',
+    gb: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 30"><clipPath id="s"><path d="M0,0v30h60v-30z"/></clipPath><clipPath id="t"><path d="M30,15h30v15zv15h-30zh-30v-15zv-15h30z"/></clipPath><g clip-path="url(#s)"><path d="M0,0v30h60v-30z" fill="#012169"/><path d="M0,0L60,30M60,0L0,30" stroke="#fff" stroke-width="6"/><path d="M0,0L60,30M60,0L0,30" clip-path="url(#t)" stroke="#C8102E" stroke-width="4"/><path d="M30,0v30M0,15h60" stroke="#fff" stroke-width="10"/><path d="M30,0v30M0,15h60" stroke="#C8102E" stroke-width="6"/></g></svg>'
+  };
+  var FLAG_OF = { fr: 'fr', en: 'gb', '': 'gb' };
+
+  function flagImg(code) {
+    var svg = FLAG_SVG[FLAG_OF[code]];
+    if (!svg) return null;
+    return h('img', { class: 'lang-flag', alt: '', src: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg) });
+  }
+
+  // Barre de langue affichée en haut du formulaire lorsque le JSON contient des textes
+  // dans au moins deux langues : un bouton avec le drapeau de la langue proposée.
+  // Désactivable avec "showLanguageSwitch": false dans les options SurveyJS.
+  function makeLanguageBar(model, opts) {
+    if (opts && opts.showLanguageSwitch === false) return null;
     var locales;
-    try { locales = model.getUsedLocales(); } catch (e) { return; }
-    if (!locales || locales.length < 2) return;
+    try { locales = model.getUsedLocales(); } catch (e) { return null; }
+    if (!locales || locales.length < 2) return null;
     function nextLocale() {
       var i = locales.indexOf(model.locale || 'en');
       return locales[(i + 1) % locales.length];
     }
-    var item = model.addNavigationItem({
-      id: 'lang-switch',
-      title: localeLabel(nextLocale()),
-      action: function () {
-        model.locale = nextLocale();
-        item.title = localeLabel(nextLocale());
-      }
+    var btn = h('button', { type: 'button', class: 'lang-btn' });
+    function paint() {
+      var next = nextLocale();
+      btn.innerHTML = '';
+      var flag = flagImg(next);
+      if (flag) btn.append(flag);
+      btn.append(h('span', { text: localeLabel(next) }));
+      btn.title = localeLabel(next);
+    }
+    btn.addEventListener('click', function () {
+      model.locale = nextLocale();
+      paint();
     });
+    paint();
+    return h('div', { class: 'lang-bar' }, btn);
   }
 
   function createModel(cfg, data) {
@@ -665,7 +685,6 @@
       if (k === 'showLanguageSwitch') return; // option propre au widget
       try { model[k] = opts[k]; } catch (e) { console.warn('Option SurveyJS ignorée :', k, e); }
     });
-    addLanguageSwitch(model, opts);
     var th = themeObject(cfg);
     if (th) { try { model.applyTheme(th); } catch (e) { console.warn('Thème non appliqué', e); } }
     if (data) model.data = data;
@@ -749,6 +768,8 @@
 
     // conteneur neuf à chaque rendu : évite de réutiliser l'arbre interne d'un rendu précédent
     var holder = h('div');
+    var bar = makeLanguageBar(model, cfg.surveyOptions);
+    if (bar) host.append(bar);
     host.append(holder);
     model.render(holder);
   }
@@ -1545,6 +1566,8 @@
         } catch (e) { options.showSaveError(e.message); }
       });
       var holder = h('div');
+      var bar = makeLanguageBar(m, S.draft.surveyOptions);
+      if (bar) host.append(bar);
       host.append(holder);
       m.render(holder);
     } catch (e) {

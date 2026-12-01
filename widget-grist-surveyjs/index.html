@@ -25,6 +25,11 @@
     #message h2 { color: var(--text); }
     #message .err { color: var(--bad); font-family: ui-monospace, monospace; }
     #after { text-align: center; padding: 16px; }
+    .lang-bar { display: flex; justify-content: flex-end; padding: 8px 12px 0; }
+    .lang-btn { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; cursor: pointer;
+      font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; }
+    .lang-btn:hover { border-color: var(--primary); color: var(--primary); }
+    .lang-flag { width: 22px; height: 15px; object-fit: cover; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
 
     /* ---- configuration ---- */
     #config { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; z-index: 10; }
