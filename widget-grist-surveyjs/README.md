@@ -28,6 +28,12 @@ Widget personnalisé Grist qui affiche un formulaire [SurveyJS](https://surveyjs
 3. **Apparence** : thème parmi les 32 thèmes officiels SurveyJS, ou thème personnalisé exporté du Creator, options du modèle SurveyJS en JSON (`locale`, `showProgressBar`, `completeText`…), CSS libre, aperçu en direct. À l'envoi de l'aperçu, rien n'est écrit : une simulation des enregistrements est affichée.
 4. **Comportement** : créer une nouvelle ligne à chaque envoi, ou modifier la ligne sélectionnée (le formulaire est alors pré-rempli, y compris les lignes liées).
 
+## Formulaires multilingues
+
+Si le JSON contient des textes dans au moins deux langues (titres, descriptions, choix, messages d'erreur écrits sous la forme `{"default": "English text", "fr": "Texte français"}`), un bouton de changement de langue apparaît dans la barre de navigation du formulaire et de l'aperçu. Il bascule vers la langue suivante et affiche son nom dans sa propre langue (« English », « Français »). La langue d'ouverture se règle avec `"locale": "fr"` dans le JSON ou dans les options SurveyJS ; les réponses déjà saisies sont conservées lors du changement.
+
+Pour ne jamais afficher ce bouton, ajoutez `"showLanguageSwitch": false` dans les options SurveyJS (onglet Apparence).
+
 ## Listes liées (valeurs issues d'une autre table)
 
 Onglet **3 · Listes liées** : un champ de type choix unique, liste déroulante, cases à cocher, étiquettes, classement ou **texte** (suggestions) prend ses valeurs dans une autre table Grist. Cela fonctionne à tous les niveaux (matrices, panneaux dynamiques, panneaux de détail).

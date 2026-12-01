@@ -624,13 +624,48 @@
     schedule();
   }
 
+  // Nom d'une langue écrit dans cette langue (« Français », « English »…)
+  function localeLabel(code) {
+    var label = code;
+    try {
+      if (typeof Intl !== 'undefined' && Intl.DisplayNames) {
+        label = new Intl.DisplayNames([code], { type: 'language' }).of(code) || code;
+      }
+    } catch (e) { /* on garde le code */ }
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  }
+
+  // Bouton de changement de langue, ajouté à la barre de navigation lorsque le JSON
+  // contient des textes dans au moins deux langues. Désactivable avec
+  // "showLanguageSwitch": false dans les options SurveyJS.
+  function addLanguageSwitch(model, opts) {
+    if (opts && opts.showLanguageSwitch === false) return;
+    var locales;
+    try { locales = model.getUsedLocales(); } catch (e) { return; }
+    if (!locales || locales.length < 2) return;
+    function nextLocale() {
+      var i = locales.indexOf(model.locale || 'en');
+      return locales[(i + 1) % locales.length];
+    }
+    var item = model.addNavigationItem({
+      id: 'lang-switch',
+      title: localeLabel(nextLocale()),
+      action: function () {
+        model.locale = nextLocale();
+        item.title = localeLabel(nextLocale());
+      }
+    });
+  }
+
   function createModel(cfg, data) {
     var json = JSON.parse(cfg.jsonText);
     var model = new Survey.Model(json);
     var opts = cfg.surveyOptions || {};
     Object.keys(opts).forEach(function (k) {
+      if (k === 'showLanguageSwitch') return; // option propre au widget
       try { model[k] = opts[k]; } catch (e) { console.warn('Option SurveyJS ignorée :', k, e); }
     });
+    addLanguageSwitch(model, opts);
     var th = themeObject(cfg);
     if (th) { try { model.applyTheme(th); } catch (e) { console.warn('Thème non appliqué', e); } }
     if (data) model.data = data;
