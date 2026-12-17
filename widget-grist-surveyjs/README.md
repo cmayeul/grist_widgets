@@ -34,6 +34,12 @@ Si le JSON contient des textes dans au moins deux langues (titres, descriptions,
 
 La langue d'ouverture se règle avec `"locale": "fr"` dans le JSON ou dans les options SurveyJS. Pour ne jamais afficher le menu, ajoutez `"showLanguageSwitch": false` dans les options SurveyJS (onglet Apparence).
 
+Le sens d'écriture est géré automatiquement : une langue déclarée « droite-gauche » par SurveyJS (arabe, hébreu, persan…) passe le formulaire et le menu en RTL. Le fichier `survey.i18n.min.js` chargé par `index.html` fournit les textes standards de SurveyJS dans ces langues.
+
+## Volets repliables (un seul déplié à la fois)
+
+Un panneau dynamique en mode liste dont `panelsState` vaut `"firstExpanded"` devient un accordéon : le premier volet est déplié à l'ouverture, déplier un volet referme les autres, et un volet ajouté avec le bouton « Ajouter » se déplie tout seul. Le titre du volet vient de `templateTitle` (par exemple `Compteur n°{panelIndex}`), et `templateDescription` peut afficher une valeur saisie (`{panel.numero_compteur}`) sous ce titre, ce qui permet de reconnaître un volet replié. Sans cette fonction du widget, le même JSON reste valable : le premier volet est déplié, les autres repliés, et plusieurs volets peuvent être ouverts en même temps.
+
 ## Listes liées (valeurs issues d'une autre table)
 
 Onglet **3 · Listes liées** : un champ de type choix unique, liste déroulante, cases à cocher, étiquettes, classement ou **texte** (suggestions) prend ses valeurs dans une autre table Grist. Cela fonctionne à tous les niveaux (matrices, panneaux dynamiques, panneaux de détail).
