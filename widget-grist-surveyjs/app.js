@@ -699,52 +699,7 @@
   // Enveloppe le conteneur du formulaire et y place le menu de langue en surimpression
   function withLanguageMenu(model, opts, holder) {
     var menu = makeLanguageMenu(model, opts);
-    var wrap = h('div', { class: 'lang-wrap' + (menu ? ' has-lang' : '') }, menu, holder);
-    // Sens d'écriture : droite-gauche pour l'arabe (et toute langue déclarée RTL par SurveyJS)
-    function applyDir() {
-      wrap.setAttribute('dir', model.localeDir === 'rtl' ? 'rtl' : 'ltr');
-      if (model.locale) wrap.setAttribute('lang', model.locale);
-    }
-    if (model.onLocaleChangedEvent && model.onLocaleChangedEvent.add) model.onLocaleChangedEvent.add(applyDir);
-    applyDir();
-    return wrap;
-  }
-
-  // Volets repliables « un seul déplié à la fois » : tout panneau dynamique en mode liste dont
-  // panelsState vaut "firstExpanded" se comporte en accordéon. Déplier un volet referme les
-  // autres ; un volet ajouté avec le bouton « Ajouter » est déplié automatiquement.
-  function isAccordion(q) {
-    return !!q && q.getType() === 'paneldynamic' && q.displayMode === 'list' && q.panelsState === 'firstExpanded';
-  }
-
-  function hookAccordionPanel(q, panel) {
-    if (!panel || panel.__accordion) return;
-    panel.__accordion = true;
-    panel.registerPropertyChangedHandlers(['state'], function () {
-      if (panel.state !== 'expanded' || q.__accordionBusy) return;
-      q.__accordionBusy = true;
-      try {
-        q.panels.forEach(function (p) { if (p !== panel && p.state === 'expanded') p.collapse(); });
-      } finally { q.__accordionBusy = false; }
-    });
-  }
-
-  function setupAccordions(model) {
-    var ready = false; // les panneaux créés au chargement ne s'ouvrent pas automatiquement
-    function hookAll(q) {
-      if (isAccordion(q)) q.panels.forEach(function (p) { hookAccordionPanel(q, p); });
-    }
-    model.getAllQuestions().forEach(hookAll);
-    if (model.onDynamicPanelAdded && model.onDynamicPanelAdded.add) {
-      model.onDynamicPanelAdded.add(function (sender, options) {
-        var q = options.question;
-        if (!isAccordion(q)) return;
-        hookAll(q);
-        hookAccordionPanel(q, options.panel);
-        if (ready && options.panel) options.panel.expand();
-      });
-    }
-    setTimeout(function () { ready = true; }, 0);
+    return h('div', { class: 'lang-wrap' + (menu ? ' has-lang' : '') }, menu, holder);
   }
 
   function createModel(cfg, data) {
@@ -760,7 +715,6 @@
     if (data) model.data = data;
     applyLookups(model, cfg);
     applyAutofill(model, cfg);
-    setupAccordions(model);
     return model;
   }
 
