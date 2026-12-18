@@ -4,21 +4,22 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Widget Grist Form.io</title>
-  <!-- Épinglez une version ou commitez formio.full.min.js / .css dans votre dépôt GitHub -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/formiojs@4/dist/formio.full.min.css" />
-  <script src="https://cdn.jsdelivr.net/npm/grist-plugin-api@1/grist-plugin-api.js"></script>
+  <script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/formiojs@4/dist/formio.full.min.js"></script>
   <style>
     :root { --bg: #fff; --fg: #1f2937; --muted: #6b7280; --border: #e5e7eb; --accent: #16a34a; --danger: #dc2626; }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, -apple-system, sans-serif; color: var(--fg); background: var(--bg); padding: 12px; }
-    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
     .tabs, .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
     button { border: 1px solid var(--border); background: #f9fafb; color: var(--fg); padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; }
     button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
     button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
     button.active { background: #111827; color: #fff; border-color: #111827; }
     button:disabled { opacity: .5; cursor: not-allowed; }
+    .empty-state { padding: 24px 12px; text-align: center; color: var(--muted); font-size: 14px; }
+    .empty-state.error { color: #991b1b; }
     .banner { padding: 8px 10px; border-radius: 6px; margin-bottom: 10px; font-size: 13px; border: 1px solid var(--border); background: #f3f4f6; }
     .banner.error { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
     .banner.ok { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
@@ -34,31 +35,26 @@
   </style>
 </head>
 <body>
-  <div class="topbar">
-    <div id="context-info" style="font-size:12px;color:var(--muted);">Initialisation Grist…</div>
-    <div class="actions">
-      <button id="btn-toggle-config" type="button">Configurer</button>
-    </div>
-  </div>
-
-  <div id="status-banner" class="banner" hidden></div>
-
-  <!-- MODE TERRAIN -->
+  <!-- AFFICHAGE PAR DÉFAUT : UNIQUEMENT LE FORMULAIRE OU UN ÉTAT VIDE/ERREUR -->
   <section id="view-form">
-    <div id="formio-container"></div>
-    <div class="upload-box">
-      <label style="color:var(--fg);">
-        Pièce jointe rapide (upload direct vers Grist /attachments)
-        <input id="quick-attachment-input" type="file" multiple />
-      </label>
-      <div id="attachment-ids-preview" style="margin-top:6px;font-size:12px;color:var(--muted);">Aucun fichier uploadé</div>
-    </div>
-    <div class="actions" style="margin-top:10px;">
-      <button id="btn-submit" class="primary" type="button">Enregistrer dans Grist</button>
+    <div id="empty-state" class="empty-state">Aucun formulaire configuré.</div>
+    <div id="form-runtime" hidden>
+      <div id="form-banner" class="banner" hidden></div>
+      <div id="formio-container"></div>
+      <div class="upload-box">
+        <label style="color:var(--fg);">
+          Pièce jointe rapide (upload direct vers Grist /attachments)
+          <input id="quick-attachment-input" type="file" multiple />
+        </label>
+        <div id="attachment-ids-preview" style="margin-top:6px;font-size:12px;color:var(--muted);">Aucun fichier uploadé</div>
+      </div>
+      <div class="actions" style="margin-top:10px;">
+        <button id="btn-submit" class="primary" type="button">Enregistrer dans Grist</button>
+      </div>
     </div>
   </section>
 
-  <!-- MODE CONFIGURATION -->
+  <!-- CONFIGURATION (OUVERTE VIA "Ouvrir la configuration du widget" DANS GRIST) -->
   <section id="view-config" hidden>
     <div class="topbar">
       <div class="tabs">
@@ -72,6 +68,7 @@
       </div>
     </div>
 
+    <div id="config-banner" class="banner" hidden></div>
     <div id="panel-visual"><div id="builder-container"></div></div>
     <div id="panel-json" hidden><textarea id="json-editor" rows="22"></textarea></div>
 
@@ -122,44 +119,21 @@
   </dialog>
 
   <script>
-    const DEFAULT_SCHEMA = {
-      components: [
-        { type: 'textfield', key: 'objet', label: 'Objet / Titre', input: true },
-        { type: 'select', key: 'pays_id', label: 'Pays', input: true, data: { values: [] } },
-        { type: 'select', key: 'etablissement_id', label: 'Établissement', input: true, data: { values: [] } },
-        { type: 'textarea', key: 'contenu', label: 'Notes / Compte-rendu', input: true },
-        {
-          type: 'datagrid', key: 'equipements', label: 'Équipements', input: true,
-          components: [
-            { type: 'hidden', key: '_grist_id', input: true },
-            { type: 'textfield', key: 'type_equipement', label: 'Type', input: true },
-            { type: 'number', key: 'puissance', label: 'Puissance (kWc)', input: true }
-          ]
-        }
-      ]
-    };
-
     const DEFAULT_MAPPING = {
       parentTableId: 'Echanges',
       parentFieldMap: { objet: 'Objet', contenu: 'Contenu' },
-      refFields: {
-        pays_id: { tableId: 'Pays', colId: 'Pays', displayCol: 'Nom', filter: null },
-        etablissement_id: {
-          tableId: 'Etablissements', colId: 'Etablissement', displayCol: 'Nom',
-          filter: { colId: 'Pays', source: 'form', key: 'pays_id' }
-        }
-      },
+      refFields: {},
       grid: {
         key: 'equipements',
         childTableId: 'Equipements',
         refColId: 'Etablissement',
-        fieldMap: { type_equipement: 'Type', puissance: 'Puissance_kWc' },
+        fieldMap: {},
         attachmentCols: []
       }
     };
 
     const state = {
-      schema: structuredClone(DEFAULT_SCHEMA),
+      schema: null,
       mapping: structuredClone(DEFAULT_MAPPING),
       activeRecord: null,
       formInstance: null,
@@ -175,15 +149,26 @@
 
     const $ = (id) => document.getElementById(id);
 
-    function setBanner(msg, type = '') {
-      const el = $('status-banner');
+    function setBanner(id, msg, type = '') {
+      const el = $(id);
       if (!msg) { el.hidden = true; return; }
       el.textContent = msg;
       el.className = `banner ${type}`;
       el.hidden = false;
     }
 
-    // --- Accès natif Grist (avec garde-fous ACL) ---
+    function showEmptyState(msg, isError = false) {
+      $('form-runtime').hidden = true;
+      const el = $('empty-state');
+      el.textContent = msg;
+      el.className = isError ? 'empty-state error' : 'empty-state';
+      el.hidden = false;
+    }
+
+    function hasValidSchema(schema) {
+      return Boolean(schema && Array.isArray(schema.components) && schema.components.length > 0);
+    }
+
     async function nativeFetchTable(tableId) {
       if (state.tableCache.has(tableId)) return state.tableCache.get(tableId);
       const colData = await grist.docApi.fetchTable(tableId);
@@ -213,7 +198,6 @@
       return Array.isArray(ids) ? ids[0] : ids;
     }
 
-    // --- Listes déroulantes Ref natives + filtre dynamique ---
     function inferDisplayCol(rows) {
       if (!rows.length) return 'id';
       const candidate = Object.keys(rows[0]).find(k => !['id', 'manualSort'].includes(k) && typeof rows[0][k] === 'string');
@@ -225,35 +209,30 @@
       for (const [fieldKey, cfg] of Object.entries(refFields)) {
         const comp = state.formInstance?.getComponent(fieldKey);
         if (!comp || !cfg?.tableId) continue;
-
         try {
           let rows = await nativeFetchTable(cfg.tableId);
           const filter = cfg.filter;
           if (filter?.colId && filter?.key) {
             const rawFilter = filter.source === 'parent' ? state.activeRecord?.[filter.key] : formData?.[filter.key];
             const filterVal = rawFilter === '' || rawFilter == null ? null : Number(rawFilter);
-            if (filterVal == null || Number.isNaN(filterVal)) {
-              rows = [];
-            } else {
-              rows = rows.filter(r => Number(r[filter.colId]) === filterVal);
-            }
+            rows = (filterVal == null || Number.isNaN(filterVal))
+              ? []
+              : rows.filter(r => Number(r[filter.colId]) === filterVal);
           }
           const displayCol = cfg.displayCol || inferDisplayCol(rows);
           const choices = rows.map(r => ({ value: r.id, label: String(r[displayCol] ?? `#${r.id}`) }));
           comp.setItems(choices);
-
           const currentVal = formData?.[fieldKey];
           if (currentVal != null && currentVal !== '' && !choices.some(c => c.value === Number(currentVal))) {
             comp.setValue(null);
           }
         } catch (err) {
           comp.setItems([]);
-          setBanner(`Lecture Ref "${cfg.tableId}" impossible (ACL/droits) : ${err.message}`, 'error');
+          setBanner('form-banner', `Lecture Ref "${cfg.tableId}" impossible : ${err.message}`, 'error');
         }
       }
     }
 
-    // --- Chargement des lignes enfants pour réouverture ---
     async function loadChildRowsForActiveRecord() {
       const grid = state.mapping.grid;
       state.initialChildRowsById = {};
@@ -263,14 +242,12 @@
         state.childLoadedOk = true;
         return [];
       }
-
       try {
         const rows = await nativeFetchTable(grid.childTableId);
         const parentId = Number(state.activeRecord.id);
         const matching = rows.filter(r => Number(r[grid.refColId]) === parentId);
         for (const r of matching) state.initialChildRowsById[r.id] = r;
         state.childLoadedOk = true;
-
         return matching.map(r => {
           const item = { _grist_id: r.id };
           for (const [formKey, colId] of Object.entries(grid.fieldMap || {})) {
@@ -282,12 +259,11 @@
         });
       } catch (err) {
         state.childLoadedOk = false;
-        setBanner(`Chargement enfants impossible (ACL) : ${err.message}`, 'error');
+        setBanner('form-banner', `Chargement enfants impossible : ${err.message}`, 'error');
         return [];
       }
     }
 
-    // --- Modale de confirmation des suppressions ---
     function confirmDeletions(idsToDelete) {
       return new Promise((resolve) => {
         const dialog = $('delete-dialog');
@@ -308,38 +284,45 @@
       });
     }
 
-    // --- Rendu Form.io terrain ---
     async function renderForm() {
-      const submissionData = {};
-      if (state.activeRecord) {
-        for (const [formKey, colId] of Object.entries(state.mapping.parentFieldMap || {})) {
-          if (state.activeRecord[colId] !== undefined) submissionData[formKey] = state.activeRecord[colId];
-        }
-        for (const [formKey, cfg] of Object.entries(state.mapping.refFields || {})) {
-          if (state.activeRecord[cfg.colId] !== undefined) submissionData[formKey] = state.activeRecord[cfg.colId];
-        }
+      if (state.configOpen) return;
+      if (!hasValidSchema(state.schema)) {
+        showEmptyState('Aucun formulaire configuré. Ouvrez la configuration du widget dans Grist.');
+        return;
       }
 
-      const gridKey = state.mapping.grid?.key;
-      if (gridKey) {
-        submissionData[gridKey] = await loadChildRowsForActiveRecord();
-      }
+      try {
+        $('empty-state').hidden = true;
+        $('form-runtime').hidden = false;
 
-      state.formInstance = await Formio.createForm($('formio-container'), structuredClone(state.schema));
-      state.formInstance.submission = { data: submissionData };
-      await refreshRefSelects(submissionData);
-
-      state.formInstance.on('change', async (changed) => {
-        if (changed?.changed) {
-          await refreshRefSelects(state.formInstance.submission.data);
+        const submissionData = {};
+        if (state.activeRecord) {
+          for (const [formKey, colId] of Object.entries(state.mapping.parentFieldMap || {})) {
+            if (state.activeRecord[colId] !== undefined) submissionData[formKey] = state.activeRecord[colId];
+          }
+          for (const [formKey, cfg] of Object.entries(state.mapping.refFields || {})) {
+            if (state.activeRecord[cfg.colId] !== undefined) submissionData[formKey] = state.activeRecord[cfg.colId];
+          }
         }
-      });
+        const gridKey = state.mapping.grid?.key;
+        if (gridKey) submissionData[gridKey] = await loadChildRowsForActiveRecord();
+
+        state.formInstance = await Formio.createForm($('formio-container'), structuredClone(state.schema));
+        state.formInstance.submission = { data: submissionData };
+        await refreshRefSelects(submissionData);
+
+        state.formInstance.on('change', async (changed) => {
+          if (changed?.changed) await refreshRefSelects(state.formInstance.submission.data);
+        });
+      } catch (err) {
+        showEmptyState(`Erreur de rendu du formulaire : ${err.message}`, true);
+      }
     }
 
-    // --- Soumission multi-tables + diff ---
     async function handleSubmit() {
       const btn = $('btn-submit');
       btn.disabled = true;
+      setBanner('form-banner', '');
       try {
         const data = state.formInstance?.submission?.data || {};
         const mapping = state.mapping;
@@ -376,12 +359,10 @@
           const idsToDelete = initialIds.filter(id => !submittedIds.has(id));
 
           if (idsToDelete.length > 0) {
-            if (!state.childLoadedOk) {
-              throw new Error('Suppression bloquée : chargement initial incomplet.');
-            }
+            if (!state.childLoadedOk) throw new Error('Suppression bloquée : chargement initial incomplet.');
             const confirmed = await confirmDeletions(idsToDelete);
             if (!confirmed) {
-              setBanner('Enregistrement annulé (suppressions refusées).', 'error');
+              setBanner('form-banner', 'Enregistrement annulé (suppressions refusées).', 'error');
               return;
             }
             for (const id of idsToDelete) actions.push(['RemoveRecord', grid.childTableId, id]);
@@ -409,25 +390,22 @@
               for (const colId of Object.values(fieldMap)) newCols[colId].push(vals[colId]);
             }
           }
-          if (newCount > 0) {
-            actions.push(['BulkAddRecord', grid.childTableId, Array(newCount).fill(null), newCols]);
-          }
+          if (newCount > 0) actions.push(['BulkAddRecord', grid.childTableId, Array(newCount).fill(null), newCols]);
         }
 
         if (actions.length) await nativeApply(actions);
         state.tableCache.clear();
         state.uploadedAttachmentIds = [];
         $('attachment-ids-preview').textContent = 'Aucun fichier uploadé';
-        setBanner('Enregistré dans Grist.', 'ok');
+        setBanner('form-banner', 'Enregistré dans Grist.', 'ok');
         await renderForm();
       } catch (err) {
-        setBanner(`Erreur d’enregistrement (ACL/données) : ${err.message}`, 'error');
+        setBanner('form-banner', `Erreur d’enregistrement : ${err.message}`, 'error');
       } finally {
         btn.disabled = false;
       }
     }
 
-    // --- Configuration : 3 onglets + Mappage ---
     function inferGristType(comp) {
       if (comp.type === 'number') return 'Numeric';
       if (comp.type === 'checkbox') return 'Bool';
@@ -465,10 +443,11 @@
       $('panel-json').hidden = tab !== 'json';
       $('panel-mapping').hidden = tab !== 'mapping';
 
+      const baseSchema = hasValidSchema(state.schema) ? state.schema : { components: [] };
       if (tab === 'visual') {
-        state.builderInstance = await Formio.builder($('builder-container'), structuredClone(state.schema));
+        state.builderInstance = await Formio.builder($('builder-container'), structuredClone(baseSchema));
       } else if (tab === 'json') {
-        $('json-editor').value = JSON.stringify(state.schema, null, 2);
+        $('json-editor').value = JSON.stringify(baseSchema, null, 2);
       } else {
         $('map-parent-table').value = state.mapping.parentTableId || '';
         $('map-grid-key').value = state.mapping.grid?.key || '';
@@ -485,16 +464,13 @@
         try {
           const rows = await nativeFetchTable(childTable);
           if (rows[0]) existingCols = new Set(Object.keys(rows[0]).filter(k => k !== 'id'));
-        } catch (_) { /* table absente ou ACL restreinte */ }
+        } catch (_) {}
       }
-
-      const items = extractComponents(state.schema.components).filter(x => !x.isGrid);
-      state.scanItems = items.map(it => ({
-        ...it,
-        colId: state.mapping.grid?.fieldMap?.[it.key] || it.key,
-        exists: existingCols.has(state.mapping.grid?.fieldMap?.[it.key] || it.key)
-      }));
-
+      const items = extractComponents(state.schema?.components || []).filter(x => !x.isGrid);
+      state.scanItems = items.map(it => {
+        const colId = state.mapping.grid?.fieldMap?.[it.key] || it.key;
+        return { ...it, colId, exists: existingCols.has(colId) };
+      });
       const tbody = $('mapping-tbody');
       tbody.innerHTML = '';
       for (const item of state.scanItems) {
@@ -508,6 +484,12 @@
         `;
         tbody.appendChild(tr);
       }
+      tbody.querySelectorAll('input[data-key]').forEach(inp => {
+        inp.oninput = () => {
+          const target = state.scanItems.find(i => i.key === inp.dataset.key);
+          if (target) target.colId = inp.value.trim();
+        };
+      });
       tbody.querySelectorAll('button[data-create]').forEach(btn => {
         btn.onclick = () => createColumns([state.scanItems.find(i => i.key === btn.dataset.create)]);
       });
@@ -515,28 +497,35 @@
 
     async function createColumns(items) {
       const childTable = $('map-child-table').value.trim();
-      if (!childTable) return setBanner('Renseignez la table enfant Grist.', 'error');
+      if (!childTable) return setBanner('config-banner', 'Renseignez la table enfant Grist.', 'error');
       const actions = items.filter(Boolean).map(item => ['AddColumn', childTable, item.colId, { type: item.type, label: item.label }]);
       if (!actions.length) return;
       try {
         await nativeApply(actions);
         state.tableCache.delete(childTable);
-        setBanner(`${actions.length} colonne(s) créée(s) dans ${childTable}.`, 'ok');
+        setBanner('config-banner', `${actions.length} colonne(s) créée(s) dans ${childTable}.`, 'ok');
         await scanMapping();
       } catch (err) {
-        setBanner(`Création colonne refusée : ${err.message}`, 'error');
+        setBanner('config-banner', `Création colonne refusée : ${err.message}`, 'error');
       }
     }
 
-    // --- Événements ---
-    $('btn-toggle-config').onclick = async () => {
-      state.configOpen = !state.configOpen;
-      $('view-form').hidden = state.configOpen;
-      $('view-config').hidden = !state.configOpen;
-      if (state.configOpen) await switchConfigTab(state.activeTab);
-    };
-    $('btn-cancel-config').onclick = () => { $('btn-toggle-config').click(); };
+    function openConfig() {
+      state.configOpen = true;
+      $('view-form').hidden = true;
+      $('view-config').hidden = false;
+      setBanner('config-banner', '');
+      switchConfigTab(state.activeTab);
+    }
 
+    function closeConfig() {
+      state.configOpen = false;
+      $('view-config').hidden = true;
+      $('view-form').hidden = false;
+      renderForm();
+    }
+
+    $('btn-cancel-config').onclick = closeConfig;
     $('btn-save-config').onclick = async () => {
       try {
         if (state.activeTab === 'visual' && state.builderInstance) {
@@ -554,13 +543,13 @@
         };
         await grist.setOption('formSchema', state.schema);
         await grist.setOption('fieldMapping', state.mapping);
-        setBanner('Configuration enregistrée dans Grist.', 'ok');
         state.configOpen = false;
         $('view-config').hidden = true;
         $('view-form').hidden = false;
+        setBanner('form-banner', 'Configuration enregistrée.', 'ok');
         await renderForm();
       } catch (err) {
-        setBanner(`Sauvegarde impossible : ${err.message}`, 'error');
+        setBanner('config-banner', `Sauvegarde impossible : ${err.message}`, 'error');
       }
     };
 
@@ -572,13 +561,13 @@
       const child = $('map-child-table').value.trim();
       const parent = $('map-parent-table').value.trim();
       const refCol = $('map-ref-col').value.trim();
-      if (!child || !parent || !refCol) return setBanner('Renseignez parent, enfant et colonne Ref.', 'error');
+      if (!child || !parent || !refCol) return setBanner('config-banner', 'Renseignez parent, enfant et colonne Ref.', 'error');
       try {
         await nativeApply([['AddColumn', child, refCol, { type: `Ref:${parent}`, label: parent }]]);
         state.tableCache.delete(child);
-        setBanner(`Colonne ${refCol} (Ref:${parent}) créée.`, 'ok');
+        setBanner('config-banner', `Colonne ${refCol} (Ref:${parent}) créée.`, 'ok');
       } catch (err) {
-        setBanner(`Erreur création Ref : ${err.message}`, 'error');
+        setBanner('config-banner', `Erreur création Ref : ${err.message}`, 'error');
       }
     };
     $('btn-create-all-cols').onclick = () => createColumns(state.scanItems.filter(i => !i.exists));
@@ -590,7 +579,7 @@
           const id = await uploadAttachmentToGrist(file);
           state.uploadedAttachmentIds.push(id);
         } catch (err) {
-          setBanner(`Upload fichier échoué : ${err.message}`, 'error');
+          setBanner('form-banner', `Upload fichier échoué : ${err.message}`, 'error');
         }
       }
       $('attachment-ids-preview').textContent = state.uploadedAttachmentIds.length
@@ -598,23 +587,19 @@
         : 'Aucun fichier uploadé';
     };
 
-    // --- Démarrage SDK Grist ---
     grist.ready({
       requiredAccess: 'full',
-      onEditOptions: async () => {
-        if (!state.configOpen) $('btn-toggle-config').click();
-      }
+      onEditOptions: openConfig
     });
 
     grist.onOptions(async (options) => {
       if (options?.formSchema) state.schema = options.formSchema;
       if (options?.fieldMapping) state.mapping = { ...DEFAULT_MAPPING, ...options.fieldMapping };
-      await renderForm();
+      if (!state.configOpen) await renderForm();
     });
 
     grist.onRecord(async (record) => {
       state.activeRecord = record;
-      $('context-info').textContent = record?.id ? `Enregistrement actif #${record.id}` : 'Nouvel enregistrement';
       state.tableCache.clear();
       if (!state.configOpen) await renderForm();
     });
