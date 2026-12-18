@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Widget Grist Form.io</title>
+  <!-- Épinglez une version ou commitez formio.full.min.js / .css dans votre dépôt GitHub -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/formiojs@4/dist/formio.full.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/grist-plugin-api@1/grist-plugin-api.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/formiojs@4/dist/formio.full.min.js"></script>
+  <style>
+    :root { --bg: #fff; --fg: #1f2937; --muted: #6b7280; --border: #e5e7eb; --accent: #16a34a; --danger: #dc2626; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; color: var(--fg); background: var(--bg); padding: 12px; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .tabs, .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    button { border: 1px solid var(--border); background: #f9fafb; color: var(--fg); padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+    button.active { background: #111827; color: #fff; border-color: #111827; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .banner { padding: 8px 10px; border-radius: 6px; margin-bottom: 10px; font-size: 13px; border: 1px solid var(--border); background: #f3f4f6; }
+    .banner.error { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+    .banner.ok { background: #f0fdf4; border-color: #bbf7d0; color: #166534; }
+    textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+    th, td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; }
+    th { background: #f9fafb; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-bottom: 10px; }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+    input, select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; color: var(--fg); background: #fff; }
+    dialog { border: 1px solid var(--border); border-radius: 8px; padding: 16px; max-width: 520px; width: 92%; }
+    .upload-box { border: 1px dashed var(--border); padding: 8px; border-radius: 6px; margin: 8px 0; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div id="context-info" style="font-size:12px;color:var(--muted);">Initialisation Grist…</div>
+    <div class="actions">
+      <button id="btn-toggle-config" type="button">Configurer</button>
+    </div>
+  </div>
+
+  <div id="status-banner" class="banner" hidden></div>
+
+  <!-- MODE TERRAIN -->
+  <section id="view-form">
+    <div id="formio-container"></div>
+    <div class="upload-box">
+      <label style="color:var(--fg);">
+        Pièce jointe rapide (upload direct vers Grist /attachments)
+        <input id="quick-attachment-input" type="file" multiple />
+      </label>
+      <div id="attachment-ids-preview" style="margin-top:6px;font-size:12px;color:var(--muted);">Aucun fichier uploadé</div>
+    </div>
+    <div class="actions" style="margin-top:10px;">
+      <button id="btn-submit" class="primary" type="button">Enregistrer dans Grist</button>
+    </div>
+  </section>
+
+  <!-- MODE CONFIGURATION -->
+  <section id="view-config" hidden>
+    <div class="topbar">
+      <div class="tabs">
+        <button id="tab-visual" class="active" type="button">Éditeur visuel</button>
+        <button id="tab-json" type="button">JSON</button>
+        <button id="tab-mapping" type="button">Mappage & Colonnes</button>
+      </div>
+      <div class="actions">
+        <button id="btn-cancel-config" type="button">Fermer</button>
+        <button id="btn-save-config" class="primary" type="button">Enregistrer</button>
+      </div>
+    </div>
+
+    <div id="panel-visual"><div id="builder-container"></div></div>
+    <div id="panel-json" hidden><textarea id="json-editor" rows="22"></textarea></div>
+
+    <div id="panel-mapping" hidden>
+      <div class="grid-2">
+        <label>Table parente Grist
+          <input id="map-parent-table" type="text" placeholder="ex. Echanges ou Projets_Solaires" />
+        </label>
+        <label>Champ Form.io datagrid (optionnel)
+          <input id="map-grid-key" type="text" placeholder="ex. equipements" />
+        </label>
+        <label>Table enfant Grist
+          <input id="map-child-table" type="text" placeholder="ex. Equipements" />
+        </label>
+        <label>Colonne Ref vers parent
+          <input id="map-ref-col" type="text" placeholder="ex. Etablissement" />
+        </label>
+      </div>
+      <div class="actions">
+        <button id="btn-scan-schema" type="button">Analyser le JSON</button>
+        <button id="btn-ensure-ref" type="button">Créer colonne Ref parent</button>
+        <button id="btn-create-all-cols" class="primary" type="button">Créer toutes les colonnes manquantes</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Champ Form.io</th>
+            <th>Type Grist</th>
+            <th>Colonne cible</th>
+            <th>Statut</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="mapping-tbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- MODALE CONFIRMATION SUPPRESSIONS -->
+  <dialog id="delete-dialog">
+    <h3 style="margin-top:0;">Confirmer la suppression</h3>
+    <p style="font-size:13px;">Les lignes suivantes ont été retirées du formulaire et seront supprimées dans Grist :</p>
+    <ul id="delete-list" style="font-size:13px;padding-left:18px;"></ul>
+    <div class="actions" style="justify-content:flex-end;margin-top:14px;">
+      <button id="btn-cancel-delete" type="button">Annuler</button>
+      <button id="btn-confirm-delete" class="danger" type="button">Supprimer et enregistrer</button>
+    </div>
+  </dialog>
+
+  <script>
+    const DEFAULT_SCHEMA = {
+      components: [
+        { type: 'textfield', key: 'objet', label: 'Objet / Titre', input: true },
+        { type: 'select', key: 'pays_id', label: 'Pays', input: true, data: { values: [] } },
+        { type: 'select', key: 'etablissement_id', label: 'Établissement', input: true, data: { values: [] } },
+        { type: 'textarea', key: 'contenu', label: 'Notes / Compte-rendu', input: true },
+        {
+          type: 'datagrid', key: 'equipements', label: 'Équipements', input: true,
+          components: [
+            { type: 'hidden', key: '_grist_id', input: true },
+            { type: 'textfield', key: 'type_equipement', label: 'Type', input: true },
+            { type: 'number', key: 'puissance', label: 'Puissance (kWc)', input: true }
+          ]
+        }
+      ]
+    };
+
+    const DEFAULT_MAPPING = {
+      parentTableId: 'Echanges',
+      parentFieldMap: { objet: 'Objet', contenu: 'Contenu' },
+      refFields: {
+        pays_id: { tableId: 'Pays', colId: 'Pays', displayCol: 'Nom', filter: null },
+        etablissement_id: {
+          tableId: 'Etablissements', colId: 'Etablissement', displayCol: 'Nom',
+          filter: { colId: 'Pays', source: 'form', key: 'pays_id' }
+        }
+      },
+      grid: {
+        key: 'equipements',
+        childTableId: 'Equipements',
+        refColId: 'Etablissement',
+        fieldMap: { type_equipement: 'Type', puissance: 'Puissance_kWc' },
+        attachmentCols: []
+      }
+    };
+
+    const state = {
+      schema: structuredClone(DEFAULT_SCHEMA),
+      mapping: structuredClone(DEFAULT_MAPPING),
+      activeRecord: null,
+      formInstance: null,
+      builderInstance: null,
+      activeTab: 'visual',
+      configOpen: false,
+      uploadedAttachmentIds: [],
+      tableCache: new Map(),
+      initialChildRowsById: {},
+      childLoadedOk: false,
+      scanItems: []
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function setBanner(msg, type = '') {
+      const el = $('status-banner');
+      if (!msg) { el.hidden = true; return; }
+      el.textContent = msg;
+      el.className = `banner ${type}`;
+      el.hidden = false;
+    }
+
+    // --- Accès natif Grist (avec garde-fous ACL) ---
+    async function nativeFetchTable(tableId) {
+      if (state.tableCache.has(tableId)) return state.tableCache.get(tableId);
+      const colData = await grist.docApi.fetchTable(tableId);
+      const ids = colData.id || [];
+      const cols = Object.keys(colData);
+      const rows = ids.map((id, i) => {
+        const rec = { id };
+        for (const c of cols) rec[c] = colData[c][i];
+        return rec;
+      });
+      state.tableCache.set(tableId, rows);
+      return rows;
+    }
+
+    async function nativeApply(actions) {
+      return await grist.docApi.applyUserActions(actions);
+    }
+
+    async function uploadAttachmentToGrist(file) {
+      const tokenInfo = await grist.docApi.getAccessToken({ readOnly: false });
+      const fd = new FormData();
+      fd.append('upload', file);
+      const url = `${tokenInfo.baseUrl}/attachments?auth=${encodeURIComponent(tokenInfo.token)}`;
+      const res = await fetch(url, { method: 'POST', body: fd });
+      if (!res.ok) throw new Error(`Upload refusé (${res.status})`);
+      const ids = await res.json();
+      return Array.isArray(ids) ? ids[0] : ids;
+    }
+
+    // --- Listes déroulantes Ref natives + filtre dynamique ---
+    function inferDisplayCol(rows) {
+      if (!rows.length) return 'id';
+      const candidate = Object.keys(rows[0]).find(k => !['id', 'manualSort'].includes(k) && typeof rows[0][k] === 'string');
+      return candidate || 'id';
+    }
+
+    async function refreshRefSelects(formData = {}) {
+      const refFields = state.mapping.refFields || {};
+      for (const [fieldKey, cfg] of Object.entries(refFields)) {
+        const comp = state.formInstance?.getComponent(fieldKey);
+        if (!comp || !cfg?.tableId) continue;
+
+        try {
+          let rows = await nativeFetchTable(cfg.tableId);
+          const filter = cfg.filter;
+          if (filter?.colId && filter?.key) {
+            const rawFilter = filter.source === 'parent' ? state.activeRecord?.[filter.key] : formData?.[filter.key];
+            const filterVal = rawFilter === '' || rawFilter == null ? null : Number(rawFilter);
+            if (filterVal == null || Number.isNaN(filterVal)) {
+              rows = [];
+            } else {
+              rows = rows.filter(r => Number(r[filter.colId]) === filterVal);
+            }
+          }
+          const displayCol = cfg.displayCol || inferDisplayCol(rows);
+          const choices = rows.map(r => ({ value: r.id, label: String(r[displayCol] ?? `#${r.id}`) }));
+          comp.setItems(choices);
+
+          const currentVal = formData?.[fieldKey];
+          if (currentVal != null && currentVal !== '' && !choices.some(c => c.value === Number(currentVal))) {
+            comp.setValue(null);
+          }
+        } catch (err) {
+          comp.setItems([]);
+          setBanner(`Lecture Ref "${cfg.tableId}" impossible (ACL/droits) : ${err.message}`, 'error');
+        }
+      }
+    }
+
+    // --- Chargement des lignes enfants pour réouverture ---
+    async function loadChildRowsForActiveRecord() {
+      const grid = state.mapping.grid;
+      state.initialChildRowsById = {};
+      state.childLoadedOk = false;
+
+      if (!grid?.childTableId || !grid?.refColId || !state.activeRecord?.id) {
+        state.childLoadedOk = true;
+        return [];
+      }
+
+      try {
+        const rows = await nativeFetchTable(grid.childTableId);
+        const parentId = Number(state.activeRecord.id);
+        const matching = rows.filter(r => Number(r[grid.refColId]) === parentId);
+        for (const r of matching) state.initialChildRowsById[r.id] = r;
+        state.childLoadedOk = true;
+
+        return matching.map(r => {
+          const item = { _grist_id: r.id };
+          for (const [formKey, colId] of Object.entries(grid.fieldMap || {})) {
+            let val = r[colId];
+            if (Array.isArray(val) && val[0] === 'L') val = val.slice(1);
+            item[formKey] = val;
+          }
+          return item;
+        });
+      } catch (err) {
+        state.childLoadedOk = false;
+        setBanner(`Chargement enfants impossible (ACL) : ${err.message}`, 'error');
+        return [];
+      }
+    }
+
+    // --- Modale de confirmation des suppressions ---
+    function confirmDeletions(idsToDelete) {
+      return new Promise((resolve) => {
+        const dialog = $('delete-dialog');
+        const ul = $('delete-list');
+        ul.innerHTML = '';
+        for (const id of idsToDelete) {
+          const r = state.initialChildRowsById[id] || {};
+          const li = document.createElement('li');
+          const label = Object.values(state.mapping.grid?.fieldMap || {})
+            .map(col => r[col]).filter(v => v != null && v !== '').join(' — ');
+          li.textContent = `${label || 'Ligne'} (#${id})`;
+          ul.appendChild(li);
+        }
+        const finish = (ok) => { dialog.close(); resolve(ok); };
+        $('btn-cancel-delete').onclick = () => finish(false);
+        $('btn-confirm-delete').onclick = () => finish(true);
+        dialog.showModal();
+      });
+    }
+
+    // --- Rendu Form.io terrain ---
+    async function renderForm() {
+      const submissionData = {};
+      if (state.activeRecord) {
+        for (const [formKey, colId] of Object.entries(state.mapping.parentFieldMap || {})) {
+          if (state.activeRecord[colId] !== undefined) submissionData[formKey] = state.activeRecord[colId];
+        }
+        for (const [formKey, cfg] of Object.entries(state.mapping.refFields || {})) {
+          if (state.activeRecord[cfg.colId] !== undefined) submissionData[formKey] = state.activeRecord[cfg.colId];
+        }
+      }
+
+      const gridKey = state.mapping.grid?.key;
+      if (gridKey) {
+        submissionData[gridKey] = await loadChildRowsForActiveRecord();
+      }
+
+      state.formInstance = await Formio.createForm($('formio-container'), structuredClone(state.schema));
+      state.formInstance.submission = { data: submissionData };
+      await refreshRefSelects(submissionData);
+
+      state.formInstance.on('change', async (changed) => {
+        if (changed?.changed) {
+          await refreshRefSelects(state.formInstance.submission.data);
+        }
+      });
+    }
+
+    // --- Soumission multi-tables + diff ---
+    async function handleSubmit() {
+      const btn = $('btn-submit');
+      btn.disabled = true;
+      try {
+        const data = state.formInstance?.submission?.data || {};
+        const mapping = state.mapping;
+        const parentTable = mapping.parentTableId;
+        if (!parentTable) throw new Error('Table parente non configurée.');
+
+        const parentValues = {};
+        for (const [formKey, colId] of Object.entries(mapping.parentFieldMap || {})) {
+          parentValues[colId] = data[formKey] ?? null;
+        }
+        for (const [formKey, cfg] of Object.entries(mapping.refFields || {})) {
+          const v = data[formKey];
+          parentValues[cfg.colId] = v === '' || v == null ? null : Number(v);
+        }
+        if (state.uploadedAttachmentIds.length && mapping.parentAttachmentCol) {
+          parentValues[mapping.parentAttachmentCol] = ['L', ...state.uploadedAttachmentIds];
+        }
+
+        let parentId = state.activeRecord?.id || null;
+        const actions = [];
+        if (parentId) {
+          actions.push(['UpdateRecord', parentTable, parentId, parentValues]);
+        } else {
+          const res = await nativeApply([['AddRecord', parentTable, null, parentValues]]);
+          parentId = res?.retValues?.[0];
+          if (!parentId) throw new Error('ID parent introuvable après création.');
+        }
+
+        const grid = mapping.grid;
+        if (grid?.childTableId && grid?.refColId) {
+          const rows = Array.isArray(data[grid.key]) ? data[grid.key] : [];
+          const submittedIds = new Set(rows.map(r => r._grist_id).filter(id => typeof id === 'number'));
+          const initialIds = Object.keys(state.initialChildRowsById).map(Number);
+          const idsToDelete = initialIds.filter(id => !submittedIds.has(id));
+
+          if (idsToDelete.length > 0) {
+            if (!state.childLoadedOk) {
+              throw new Error('Suppression bloquée : chargement initial incomplet.');
+            }
+            const confirmed = await confirmDeletions(idsToDelete);
+            if (!confirmed) {
+              setBanner('Enregistrement annulé (suppressions refusées).', 'error');
+              return;
+            }
+            for (const id of idsToDelete) actions.push(['RemoveRecord', grid.childTableId, id]);
+          }
+
+          const newCols = { [grid.refColId]: [] };
+          const fieldMap = grid.fieldMap || {};
+          for (const colId of Object.values(fieldMap)) newCols[colId] = [];
+          let newCount = 0;
+
+          for (const row of rows) {
+            const vals = { [grid.refColId]: Number(parentId) };
+            for (const [formKey, colId] of Object.entries(fieldMap)) {
+              let v = row[formKey];
+              if ((grid.attachmentCols || []).includes(colId)) {
+                v = Array.isArray(v) && v.length ? ['L', ...v] : (typeof v === 'number' ? ['L', v] : null);
+              }
+              vals[colId] = v ?? null;
+            }
+            if (row._grist_id) {
+              actions.push(['UpdateRecord', grid.childTableId, row._grist_id, vals]);
+            } else {
+              newCount++;
+              newCols[grid.refColId].push(vals[grid.refColId]);
+              for (const colId of Object.values(fieldMap)) newCols[colId].push(vals[colId]);
+            }
+          }
+          if (newCount > 0) {
+            actions.push(['BulkAddRecord', grid.childTableId, Array(newCount).fill(null), newCols]);
+          }
+        }
+
+        if (actions.length) await nativeApply(actions);
+        state.tableCache.clear();
+        state.uploadedAttachmentIds = [];
+        $('attachment-ids-preview').textContent = 'Aucun fichier uploadé';
+        setBanner('Enregistré dans Grist.', 'ok');
+        await renderForm();
+      } catch (err) {
+        setBanner(`Erreur d’enregistrement (ACL/données) : ${err.message}`, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // --- Configuration : 3 onglets + Mappage ---
+    function inferGristType(comp) {
+      if (comp.type === 'number') return 'Numeric';
+      if (comp.type === 'checkbox') return 'Bool';
+      if (comp.type === 'datetime') return 'DateTime';
+      if (comp.type === 'day') return 'Date';
+      if (comp.type === 'select' || comp.type === 'radio') return comp.multiple ? 'ChoiceList' : 'Choice';
+      if (comp.type === 'file') return 'Attachments';
+      return 'Text';
+    }
+
+    function extractComponents(components = [], out = []) {
+      for (const c of components) {
+        if (!c || c.type === 'button' || c.type === 'htmlelement' || c.key === '_grist_id') continue;
+        if (c.key && c.input !== false) {
+          out.push({ key: c.key, label: c.label || c.key, type: inferGristType(c), isGrid: c.type === 'datagrid' });
+        }
+        if (Array.isArray(c.components) && c.type !== 'datagrid') extractComponents(c.components, out);
+        if (Array.isArray(c.columns)) c.columns.forEach(col => extractComponents(col.components || [], out));
+      }
+      return out;
+    }
+
+    async function switchConfigTab(tab) {
+      if (state.activeTab === 'visual' && state.builderInstance) {
+        state.schema = structuredClone(state.builderInstance.schema);
+      } else if (state.activeTab === 'json') {
+        state.schema = JSON.parse($('json-editor').value);
+      }
+      state.activeTab = tab;
+
+      $('tab-visual').classList.toggle('active', tab === 'visual');
+      $('tab-json').classList.toggle('active', tab === 'json');
+      $('tab-mapping').classList.toggle('active', tab === 'mapping');
+      $('panel-visual').hidden = tab !== 'visual';
+      $('panel-json').hidden = tab !== 'json';
+      $('panel-mapping').hidden = tab !== 'mapping';
+
+      if (tab === 'visual') {
+        state.builderInstance = await Formio.builder($('builder-container'), structuredClone(state.schema));
+      } else if (tab === 'json') {
+        $('json-editor').value = JSON.stringify(state.schema, null, 2);
+      } else {
+        $('map-parent-table').value = state.mapping.parentTableId || '';
+        $('map-grid-key').value = state.mapping.grid?.key || '';
+        $('map-child-table').value = state.mapping.grid?.childTableId || '';
+        $('map-ref-col').value = state.mapping.grid?.refColId || '';
+        await scanMapping();
+      }
+    }
+
+    async function scanMapping() {
+      const childTable = $('map-child-table').value.trim();
+      let existingCols = new Set();
+      if (childTable) {
+        try {
+          const rows = await nativeFetchTable(childTable);
+          if (rows[0]) existingCols = new Set(Object.keys(rows[0]).filter(k => k !== 'id'));
+        } catch (_) { /* table absente ou ACL restreinte */ }
+      }
+
+      const items = extractComponents(state.schema.components).filter(x => !x.isGrid);
+      state.scanItems = items.map(it => ({
+        ...it,
+        colId: state.mapping.grid?.fieldMap?.[it.key] || it.key,
+        exists: existingCols.has(state.mapping.grid?.fieldMap?.[it.key] || it.key)
+      }));
+
+      const tbody = $('mapping-tbody');
+      tbody.innerHTML = '';
+      for (const item of state.scanItems) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${item.key}</td>
+          <td>${item.type}</td>
+          <td><input data-key="${item.key}" value="${item.colId}" style="width:140px;" /></td>
+          <td>${item.exists ? 'Lié' : 'Manquant'}</td>
+          <td>${item.exists ? '—' : `<button type="button" data-create="${item.key}">Créer</button>`}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+      tbody.querySelectorAll('button[data-create]').forEach(btn => {
+        btn.onclick = () => createColumns([state.scanItems.find(i => i.key === btn.dataset.create)]);
+      });
+    }
+
+    async function createColumns(items) {
+      const childTable = $('map-child-table').value.trim();
+      if (!childTable) return setBanner('Renseignez la table enfant Grist.', 'error');
+      const actions = items.filter(Boolean).map(item => ['AddColumn', childTable, item.colId, { type: item.type, label: item.label }]);
+      if (!actions.length) return;
+      try {
+        await nativeApply(actions);
+        state.tableCache.delete(childTable);
+        setBanner(`${actions.length} colonne(s) créée(s) dans ${childTable}.`, 'ok');
+        await scanMapping();
+      } catch (err) {
+        setBanner(`Création colonne refusée : ${err.message}`, 'error');
+      }
+    }
+
+    // --- Événements ---
+    $('btn-toggle-config').onclick = async () => {
+      state.configOpen = !state.configOpen;
+      $('view-form').hidden = state.configOpen;
+      $('view-config').hidden = !state.configOpen;
+      if (state.configOpen) await switchConfigTab(state.activeTab);
+    };
+    $('btn-cancel-config').onclick = () => { $('btn-toggle-config').click(); };
+
+    $('btn-save-config').onclick = async () => {
+      try {
+        if (state.activeTab === 'visual' && state.builderInstance) {
+          state.schema = structuredClone(state.builderInstance.schema);
+        } else if (state.activeTab === 'json') {
+          state.schema = JSON.parse($('json-editor').value);
+        }
+        state.mapping.parentTableId = $('map-parent-table').value.trim() || state.mapping.parentTableId;
+        state.mapping.grid = {
+          ...(state.mapping.grid || {}),
+          key: $('map-grid-key').value.trim() || 'equipements',
+          childTableId: $('map-child-table').value.trim() || 'Equipements',
+          refColId: $('map-ref-col').value.trim() || 'Etablissement',
+          fieldMap: Object.fromEntries(state.scanItems.map(i => [i.key, i.colId]))
+        };
+        await grist.setOption('formSchema', state.schema);
+        await grist.setOption('fieldMapping', state.mapping);
+        setBanner('Configuration enregistrée dans Grist.', 'ok');
+        state.configOpen = false;
+        $('view-config').hidden = true;
+        $('view-form').hidden = false;
+        await renderForm();
+      } catch (err) {
+        setBanner(`Sauvegarde impossible : ${err.message}`, 'error');
+      }
+    };
+
+    $('tab-visual').onclick = () => switchConfigTab('visual');
+    $('tab-json').onclick = () => switchConfigTab('json');
+    $('tab-mapping').onclick = () => switchConfigTab('mapping');
+    $('btn-scan-schema').onclick = scanMapping;
+    $('btn-ensure-ref').onclick = async () => {
+      const child = $('map-child-table').value.trim();
+      const parent = $('map-parent-table').value.trim();
+      const refCol = $('map-ref-col').value.trim();
+      if (!child || !parent || !refCol) return setBanner('Renseignez parent, enfant et colonne Ref.', 'error');
+      try {
+        await nativeApply([['AddColumn', child, refCol, { type: `Ref:${parent}`, label: parent }]]);
+        state.tableCache.delete(child);
+        setBanner(`Colonne ${refCol} (Ref:${parent}) créée.`, 'ok');
+      } catch (err) {
+        setBanner(`Erreur création Ref : ${err.message}`, 'error');
+      }
+    };
+    $('btn-create-all-cols').onclick = () => createColumns(state.scanItems.filter(i => !i.exists));
+    $('btn-submit').onclick = handleSubmit;
+
+    $('quick-attachment-input').onchange = async (e) => {
+      for (const file of e.target.files || []) {
+        try {
+          const id = await uploadAttachmentToGrist(file);
+          state.uploadedAttachmentIds.push(id);
+        } catch (err) {
+          setBanner(`Upload fichier échoué : ${err.message}`, 'error');
+        }
+      }
+      $('attachment-ids-preview').textContent = state.uploadedAttachmentIds.length
+        ? `IDs Grist : [${state.uploadedAttachmentIds.join(', ')}]`
+        : 'Aucun fichier uploadé';
+    };
+
+    // --- Démarrage SDK Grist ---
+    grist.ready({
+      requiredAccess: 'full',
+      onEditOptions: async () => {
+        if (!state.configOpen) $('btn-toggle-config').click();
+      }
+    });
+
+    grist.onOptions(async (options) => {
+      if (options?.formSchema) state.schema = options.formSchema;
+      if (options?.fieldMapping) state.mapping = { ...DEFAULT_MAPPING, ...options.fieldMapping };
+      await renderForm();
+    });
+
+    grist.onRecord(async (record) => {
+      state.activeRecord = record;
+      $('context-info').textContent = record?.id ? `Enregistrement actif #${record.id}` : 'Nouvel enregistrement';
+      state.tableCache.clear();
+      if (!state.configOpen) await renderForm();
+    });
+  </script>
+</body>
+</html>
