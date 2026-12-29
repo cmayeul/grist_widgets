@@ -1,0 +1,1144 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Messagerie Markdown — widget Grist</title>
+<!--
+  Widget Grist : visionneur / éditeur de messages Markdown avec pièces jointes.
+
+  Installation
+  1. Héberger ce fichier en HTTPS (GitHub Pages).
+  2. Dans Grist, ajouter un widget « Personnalisé » sur la table des PROJETS,
+     avec « Sélectionner par » = la liste des projets, URL = ce fichier.
+  3. Accorder l'accès complet au document.
+  4. Au premier lancement, le widget propose de créer les tables, colonnes et formules manquantes
+     (rien d'existant n'est modifié, sauf l'ajout du lien inverse sur les références).
+
+  Les permissions et la visibilité (interne / externe) relèvent des règles d'accès Grist.
+-->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/easymde@2.21.0/dist/easymde.min.css">
+<script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.2/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/easymde@2.21.0/dist/easymde.min.js"></script>
+<style>
+  :root { --bord:#d9dee5; --fond:#f3f5f8; --texte:#1d2733; --doux:#6b7785; --accent:#16a085; --danger:#c0392b; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; font:14px/1.45 system-ui, sans-serif; color:var(--texte); background:var(--fond); }
+  #app { display:flex; flex-direction:column; height:100vh; }
+  header { display:flex; gap:8px; align-items:center; padding:8px 12px; background:#fff; border-bottom:1px solid var(--bord); flex-wrap:wrap; }
+  header h1 { font-size:15px; margin:0; flex:1; min-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  button, select, input[type=text] { font:inherit; padding:5px 10px; border:1px solid var(--bord); border-radius:6px; background:#fff; color:inherit; }
+  button { cursor:pointer; }
+  button.primaire { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.lien { border:0; background:none; padding:0 3px; color:var(--accent); }
+  button.actif { background:#e3f4f0; border-color:var(--accent); }
+  main { flex:1; overflow:auto; padding:12px; min-height:0; }
+  .vide { color:var(--doux); text-align:center; margin-top:40px; }
+  .bulle { max-width:min(720px, 92%); margin:0 auto 12px 0; background:#fff; border:1px solid var(--bord); border-radius:12px; padding:10px 14px; }
+  .bulle.envoye { margin:0 0 12px auto; background:#e8f7ee; }
+  .bulle.externe { border-left:4px solid #e67e22; }
+  .bulle.brouillon { border-style:dashed; background:#fffdf2; }
+  .meta { display:flex; flex-wrap:wrap; gap:6px; align-items:center; color:var(--doux); font-size:12px; }
+  .meta b { color:var(--texte); font-size:14px; }
+  .badge { border:1px solid var(--bord); border-radius:10px; padding:0 8px; background:#fff; font-size:11px; }
+  .md { overflow-wrap:anywhere; }
+  .md table { border-collapse:collapse; } .md td, .md th { border:1px solid var(--bord); padding:3px 8px; }
+  .md img { max-width:100%; } .md pre { background:var(--fond); padding:8px; border-radius:6px; overflow:auto; }
+  .md blockquote { margin:6px 0; padding-left:10px; border-left:3px solid var(--bord); color:var(--doux); }
+  .pjs { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  .pj { display:inline-flex; gap:6px; align-items:center; border:1px solid var(--bord); border-radius:8px; padding:2px 8px; background:#fff; max-width:100%; flex-wrap:wrap; }
+  .pj a { color:var(--accent); } .pj s { color:var(--doux); }
+  #editeur { background:#fff; border-top:2px solid var(--accent); padding:10px 12px; max-height:72vh; overflow:auto; }
+  #editeur[hidden] { display:none; }
+  .ligne { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px; }
+  .ligne > label { color:var(--doux); min-width:92px; }
+  .ligne input.large { flex:1; min-width:160px; }
+  .puce { display:inline-flex; align-items:center; gap:4px; background:var(--fond); border-radius:12px; padding:1px 4px 1px 10px; }
+  .EasyMDEContainer .CodeMirror { min-height:130px; }
+  .CodeMirror-scroll { min-height:130px; }
+  details.menu { position:relative; }
+  details.menu > summary { list-style:none; cursor:pointer; padding:5px 12px; border-radius:6px; background:var(--accent); color:#fff; }
+  .panneau { position:absolute; bottom:110%; right:0; z-index:30; background:#fff; border:1px solid var(--bord); border-radius:8px; box-shadow:0 6px 24px #0003; min-width:270px; max-height:50vh; overflow:auto; padding:6px; }
+  .panneau a, .panneau button { display:block; width:100%; text-align:left; border:0; background:none; padding:6px 10px; color:var(--texte); text-decoration:none; }
+  .panneau a:hover, .panneau button:hover { background:var(--fond); }
+  .panneau h4 { margin:6px 10px 2px; font-size:11px; text-transform:uppercase; color:var(--doux); }
+  table.docs { width:100%; border-collapse:collapse; background:#fff; }
+  table.docs td, table.docs th { border:1px solid var(--bord); padding:5px 8px; text-align:left; }
+  .voile { position:fixed; inset:0; background:#0006; display:flex; align-items:center; justify-content:center; z-index:50; padding:16px; }
+  .boite { background:#fff; border-radius:10px; padding:16px; max-width:520px; width:100%; max-height:90vh; overflow:auto; }
+  #toast { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); background:#1d2733; color:#fff; padding:8px 14px; border-radius:8px; z-index:60; max-width:90%; }
+  #toast[hidden] { display:none; }
+  #toast.erreur { background:var(--danger); }
+  .etat { color:var(--doux); font-size:12px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1 id="titre">Messagerie</h1>
+    <button id="ongletMessages" class="actif">Messages</button>
+    <button id="ongletDocuments">Documents</button>
+    <button id="actualiser" title="Actualiser">↻</button>
+    <button id="nouveau" class="primaire" disabled>+ Message</button>
+  </header>
+  <main id="fil"><p class="vide">Connexion à Grist…</p></main>
+  <section id="editeur" hidden>
+    <div class="ligne"><label for="sujet">Sujet</label><input id="sujet" type="text" class="large"><span class="etat" id="etat"></span><button id="fermer" title="Fermer l'éditeur">✕</button></div>
+    <div class="ligne"><label>Projet(s)</label><span id="projets" class="ligne" style="margin:0"></span></div>
+    <div class="ligne"><label>Destinataires</label><span id="destinataires" class="ligne" style="margin:0"></span></div>
+    <div class="ligne"><label for="modele">Modèle</label><select id="modele"></select></div>
+    <textarea id="contenu"></textarea>
+    <div class="ligne"><div class="pjs" id="pjs" style="margin:0"></div></div>
+    <div class="ligne">
+      <label for="typeDoc">Joindre</label>
+      <select id="typeDoc" title="Type des documents envoyés"></select>
+      <button id="joindre">📎 Fichier…</button>
+      <select id="existant" title="Joindre un document déjà enregistré"></select>
+      <button id="liens" title="Insérer à l'emplacement du curseur les liens de toutes les pièces jointes">🔗 Insérer les liens</button>
+      <input id="fichier" type="file" multiple hidden>
+    </div>
+    <div class="ligne" style="justify-content:flex-end">
+      <label for="statut">Statut</label><select id="statut"></select>
+      <select id="visibilite"></select>
+      <details class="menu" id="menuEnvoyer"><summary>Envoyer ▾</summary><div class="panneau" id="panneauEnvoyer"></div></details>
+    </div>
+  </section>
+</div>
+<div id="toast" hidden></div>
+
+<script>
+(function () {
+'use strict';
+
+/* ───────────────────────── Configuration ───────────────────────── */
+
+var STATUTS = ['brouillon', 'publié', 'email envoyé', 'whatsapp envoyé'];
+var VISIBILITES = ['interne', 'externe'];
+var TYPES_DOC = ['contrat', 'devis', 'convention', 'plan', 'SLD', 'compte rendu', 'message', 'autre'];
+var DEFAUT = {
+  projets: 'Projets', projetNom: 'Nom',
+  contacts: 'Contacts', contactNom: 'Nom', contactEmail: 'Email', contactTel: 'Telephone',
+  modeles: 'Modeles', modeleNom: 'Nom', modeleContenu: 'Contenu'
+};
+var CFG = null;
+
+var S = {
+  projetId: null, projet: null,
+  data: null,        // {projets, contacts, modeles, messages, documents}
+  cols: {},          // colonnes par table
+  msgId: null,       // message ouvert dans l'éditeur
+  onglet: 'messages',
+  token: null,
+  pret: false
+};
+
+var $ = function (id) { return document.getElementById(id); };
+
+/* ───────────────────────── Utilitaires ───────────────────────── */
+
+function h(tag, attrs) {
+  var el = document.createElement(tag);
+  Object.keys(attrs || {}).forEach(function (k) {
+    var v = attrs[k];
+    if (v === null || v === undefined || v === false) return;
+    if (k === 'class') el.className = v;
+    else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  });
+  for (var i = 2; i < arguments.length; i++) {
+    [].concat(arguments[i]).forEach(function (c) {
+      if (c === null || c === undefined || c === false) return;
+      el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
+    });
+  }
+  return el;
+}
+function vider(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
+
+var toastTimer;
+function toast(msg, erreur) {
+  var t = $('toast');
+  t.textContent = msg; t.className = erreur ? 'erreur' : ''; t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.hidden = true; }, erreur ? 8000 : 3500);
+}
+function erreur(e) { console.error(e); toast('Erreur : ' + (e && e.message || e), true); }
+
+/** Liste d'identifiants d'une RefList (encodée ['L', …] ou déjà décodée). */
+function ids(v) {
+  if (!Array.isArray(v)) return [];
+  return (v[0] === 'L' ? v.slice(1) : v).map(Number).filter(Boolean);
+}
+function liste(arr) { return ['L'].concat(arr); }
+
+/** Transforme le résultat « en colonnes » de fetchTable en liste de lignes. */
+function lignes(t) {
+  if (!t) return [];
+  return t.id.map(function (id, i) {
+    var r = {};
+    Object.keys(t).forEach(function (c) { r[c] = t[c][i]; });
+    return r;
+  });
+}
+function parId(arr) { var m = {}; arr.forEach(function (r) { m[r.id] = r; }); return m; }
+
+function secondes(v) { return Array.isArray(v) ? v[1] : (typeof v === 'number' ? v : (v instanceof Date ? v / 1000 : 0)); }
+function dateFr(v) {
+  var s = secondes(v);
+  return s ? new Date(s * 1000).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '';
+}
+
+function htmlSur(md) {
+  var html = marked.parse(md || '', { gfm: true, breaks: true });
+  return DOMPurify.sanitize(html, { FORBID_TAGS: ['style', 'form', 'input', 'button'], FORBID_ATTR: ['style'] });
+}
+function blocMd(md) {
+  var d = h('div', { class: 'md' });
+  d.innerHTML = htmlSur(md);
+  d.querySelectorAll('a').forEach(function (a) { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
+  return d;
+}
+
+function demander(texte, oui) {
+  return new Promise(function (ok) {
+    var voile = h('div', { class: 'voile' });
+    var fin = function (v) { voile.remove(); ok(v); };
+    voile.appendChild(h('div', { class: 'boite' }, h('p', {}, texte),
+      h('div', { class: 'ligne', style: 'justify-content:flex-end' },
+        h('button', { onclick: function () { fin(false); } }, 'Non'),
+        h('button', { class: 'primaire', 'data-oui': true, onclick: function () { fin(true); } }, oui || 'Oui'))));
+    document.body.appendChild(voile);
+  });
+}
+
+function appliquer(actions) { return grist.docApi.applyUserActions(actions); }
+
+/* ───────────────────────── Schéma ───────────────────────── */
+
+async function meta() {
+  var t = lignes(await grist.docApi.fetchTable('_grist_Tables'));
+  var c = lignes(await grist.docApi.fetchTable('_grist_Tables_column'));
+  var tables = {};
+  t.forEach(function (x) {
+    if (x.summarySourceTable) return;
+    tables[x.tableId] = { ref: x.id, cols: {} };
+  });
+  var parRef = {};
+  Object.keys(tables).forEach(function (n) { parRef[tables[n].ref] = tables[n]; });
+  c.forEach(function (x) { if (parRef[x.parentId]) parRef[x.parentId].cols[x.colId] = x; });
+  return tables;
+}
+
+async function adresseDoc() {
+  var tok = await grist.docApi.getAccessToken({ readOnly: true });
+  // On retire le préfixe du « doc worker » pour obtenir une adresse stable.
+  return tok.baseUrl.replace(/\/(dw|v)\/[^/]+(?=\/)/g, '');
+}
+
+/** Description des colonnes attendues. `etape` fixe l'ordre de création. */
+function schema(c, base, fuseau) {
+  var txt = function (label) { return { type: 'Text', label: label }; };
+  var choix = function (label, valeurs) { return { type: 'Choice', label: label, widgetOptions: JSON.stringify({ choices: valeurs }) }; };
+  var ref = function (table, label, unique) { return { type: (unique ? 'Ref:' : 'RefList:') + table, label: label }; };
+  var declenchee = function (spec, formule, quand, deps) {
+    spec.formula = formule; spec.isFormula = false; spec.recalcWhen = quand || 0; spec.deps = deps || [];
+    return spec;
+  };
+  var calculee = function (type, label, formule) { return { type: type, label: label, isFormula: true, formula: formule }; };
+  var dt = 'DateTime:' + fuseau;
+  var P = c.projets, K = c.contacts, M = c.modeles;
+
+  var sc = {};
+  sc[P] = [[c.projetNom, txt('Nom')]];
+  sc[K] = [[c.contactNom, txt('Nom')], [c.contactEmail, txt('Email')], [c.contactTel, txt('Téléphone')],
+    ['projets', ref(P, 'Projets'), 'inverse']];
+  sc[M] = [[c.modeleNom, txt('Nom')], [c.modeleContenu, txt('Contenu')]];
+  sc.Documents = [
+    ['nom', txt('Nom')],
+    ['type', choix('Type', TYPES_DOC)],
+    ['fichier_ids', { type: 'ChoiceList', label: 'Id des pièces jointes' }, 'simple', 'fichier'],
+    ['fichier', calculee('Attachments', 'Fichier',
+      'return [int(i) for i in ($fichier_ids or []) if str(i).isdigit()]'), 'calcul'],
+    ['remplace', ref('Documents', 'Remplace'), 'inverse', null, 'remplace_par', 'Remplacé par'],
+    ['projets', ref(P, 'Projets'), 'inverse'],
+    ['lien_externe', calculee('Text', 'Lien externe',
+      'if not $fichier:\n  return ""\nreturn "' + base + '/attachments/%d/download" % list($fichier)[0].id'), 'calcul'],
+    ['cree_le', declenchee({ type: dt, label: 'Créé le' }, 'return NOW()'), 'declenchee'],
+    ['cree_par', declenchee(txt('Créé par'), 'return user.Name'), 'declenchee']
+  ];
+  var urlContact =
+    'from urllib.parse import quote\n';
+  sc.Messages = [
+    ['sujet', txt('Sujet')],
+    ['projets', ref(P, 'Projets'), 'inverse'],
+    ['modele', ref(M, 'Modèle', true)],
+    ['pieces_jointes', ref('Documents', 'Pièces jointes'), 'inverse'],
+    ['statut', choix('Statut', STATUTS)],
+    ['visibilite', choix('Visibilité', VISIBILITES)],
+    ['destinataires', declenchee(ref(K, 'Destinataires'),
+      'trouves = []\n' +
+      'for p in $projets:\n' +
+      '  for k in ' + K + '.lookupRecords(projets=CONTAINS(p.id)):\n' +
+      '    if (k.' + c.contactEmail + ' or k.' + c.contactTel + ') and k.id not in trouves:\n' +
+      '      trouves.append(k.id)\n' +
+      'return [' + K + '.lookupOne(id=i) for i in trouves]', 0, ['projets']), 'declenchee'],
+    ['contenu', declenchee(txt('Contenu'),
+      'return $modele.' + c.modeleContenu + ' if $modele else value', 0, ['modele']), 'declenchee'],
+    ['cree_le', declenchee({ type: dt, label: 'Créé le' }, 'return NOW()'), 'declenchee'],
+    ['cree_par', declenchee(txt('Créé par'), 'return user.Name'), 'declenchee'],
+    ['modifie_le', declenchee({ type: dt, label: 'Modifié le' }, 'return NOW()', 2), 'declenchee'],
+    ['lien_email', calculee('Text', 'Lien email', urlContact +
+      'a = ",".join(k.' + c.contactEmail + '.strip() for k in $destinataires if k.' + c.contactEmail + ')\n' +
+      'if not a:\n  return ""\n' +
+      'return "mailto:%s?subject=%s&body=%s" % (a, quote($sujet or "", safe=""), quote(($contenu or "").replace("\\n", "\\r\\n"), safe=""))'), 'calcul'],
+    ['liens_whatsapp', calculee('Text', 'Liens WhatsApp', urlContact +
+      'import re\n' +
+      'texte = quote($contenu or "", safe="")\n' +
+      'liens = []\n' +
+      'for k in $destinataires:\n' +
+      '  n = re.sub(r"\\D", "", str(k.' + c.contactTel + ' or ""))\n' +
+      '  if n.startswith("00"):\n    n = n[2:]\n' +
+      '  if n:\n' +
+      '    liens.append("%s|https://wa.me/%s?text=%s" % ((k.' + c.contactNom + ' or n).replace("|", " "), n, texte))\n' +
+      'return "\\n".join(liens)'), 'calcul']
+  ];
+  // Colonne « témoin » : change dès qu'un message ou un document du projet change,
+  // ce qui fait réagir le widget placé sur la table des projets.
+  sc[P].push(['version_messagerie', calculee('Text', 'Version messagerie',
+    'm = [(x.id, str(x.modifie_le), x.statut) for x in Messages.lookupRecords(projets=CONTAINS($id))]\n' +
+    'd = [(x.id, x.nom, x.type, len(x.fichier), len(x.remplace)) for x in Documents.lookupRecords(projets=CONTAINS($id))]\n' +
+    'import hashlib\n' +
+    'return hashlib.md5(repr((m, d)).encode("utf-8")).hexdigest()'), 'calcul']);
+  return sc;
+}
+
+function manquants(sc, tables) {
+  var out = [];
+  Object.keys(sc).forEach(function (t) {
+    sc[t].forEach(function (col) {
+      var existe = tables[t] && tables[t].cols[col[0]];
+      // « fichier_ids » est inutile si une vraie colonne Pièces jointes « fichier » existe déjà.
+      if (col[3] && tables[t] && tables[t].cols[col[3]]) return;
+      if (!existe) out.push({ table: t, col: col[0] });
+    });
+  });
+  return out;
+}
+
+async function creerSchema(c) {
+  var base = await adresseDoc();
+  var fuseau = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Paris';
+  var sc = schema(c, base, fuseau);
+  var tables = await meta();
+  var aFaire = manquants(sc, tables);
+  var voulu = function (t, id) { return aFaire.some(function (m) { return m.table === t && m.col === id; }); };
+
+  // 1. Tables absentes, avec leurs colonnes de texte et de choix.
+  var actions = [];
+  Object.keys(sc).forEach(function (t) {
+    if (tables[t]) return;
+    var cols = sc[t].filter(function (col) {
+      return !col[2] && !/^Ref/.test(col[1].type);
+    }).map(function (col) {
+      return Object.assign({ id: col[0], isFormula: false }, col[1]);
+    });
+    actions.push(['AddTable', t, cols]);
+  });
+  if (actions.length) await appliquer(actions);
+  tables = await meta();
+
+  // 2. Références et colonnes de données simples (puis calculées), dans l'ordre des dépendances.
+  async function ajouter(etape) {
+    var act = [];
+    Object.keys(sc).forEach(function (t) {
+      sc[t].forEach(function (col) {
+        var e = col[2] || 'simple';
+        if (e === 'inverse') e = 'simple';
+        if (e !== etape || tables[t].cols[col[0]] || !voulu(t, col[0])) return;
+        var spec = Object.assign({ isFormula: false }, col[1]);
+        delete spec.deps;
+        act.push(['AddColumn', t, col[0], spec]);
+      });
+    });
+    if (act.length) await appliquer(act);
+    tables = await meta();
+  }
+  await ajouter('simple');
+
+  // 3. Liens inverses (références à double sens).
+  for (var t of Object.keys(sc)) {
+    for (var col of sc[t]) {
+      if (col[2] !== 'inverse') continue;
+      var m = tables[t].cols[col[0]];
+      if (!m || m.reverseCol || !/^RefList:/.test(m.type)) continue;
+      var res = await appliquer([['AddReverseColumn', t, col[0]]]);
+      if (col[4]) {
+        var cible = col[1].type.split(':')[1];
+        var ajout = res.retValues[0].colId;
+        await appliquer([['RenameColumn', cible, ajout, col[4]], ['ModifyColumn', cible, col[4], { label: col[5] }]]);
+      }
+      tables = await meta();
+    }
+  }
+
+  // 4. Colonnes calculées et déclenchées.
+  // « fichier » d'abord : « lien_externe » en dépend.
+  await ajouter('calcul');
+  await ajouter('declenchee');
+
+  // 5. Dépendances des formules d'initialisation.
+  var deps = [];
+  Object.keys(sc).forEach(function (t) {
+    sc[t].forEach(function (col) {
+      if (!col[1].deps || !col[1].deps.length || !voulu(t, col[0])) return;
+      deps.push(['UpdateRecord', '_grist_Tables_column', tables[t].cols[col[0]].id, {
+        recalcWhen: 0, recalcDeps: liste(col[1].deps.map(function (d) { return tables[t].cols[d].id; }))
+      }]);
+    });
+  });
+  if (deps.length) await appliquer(deps);
+
+  // 6. Affichage lisible des références dans les vues Grist.
+  var noms = {};
+  noms[c.projets] = c.projetNom; noms[c.contacts] = c.contactNom; noms[c.modeles] = c.modeleNom; noms.Documents = 'nom';
+  var vis = [];
+  Object.keys(sc).forEach(function (t) {
+    sc[t].forEach(function (col) {
+      var cible = /^Ref(List)?:(.+)$/.exec(col[1].type);
+      if (!cible || !voulu(t, col[0])) return;
+      var montre = tables[cible[2]].cols[noms[cible[2]]];
+      if (!montre) return;
+      vis.push(['UpdateRecord', '_grist_Tables_column', tables[t].cols[col[0]].id, { visibleCol: montre.id }]);
+      vis.push(['SetDisplayFormula', t, null, tables[t].cols[col[0]].id, '$' + col[0] + '.' + noms[cible[2]]]);
+    });
+  });
+  if (vis.length) await appliquer(vis);
+}
+
+async function ecranInstallation(tables) {
+  var fil = vider($('fil'));
+  var c = Object.assign({}, DEFAUT, CFG || {});
+  var champs = {};
+  var existantes = Object.keys(tables).filter(function (t) { return !/^_|^GristHidden/.test(t); });
+  var idProjet = await grist.selectedTable.getTableId();
+  if (idProjet && !CFG) {
+    c.projets = idProjet;
+    var cp = Object.keys(tables[idProjet].cols);
+    c.projetNom = cp.find(function (x) { return /^(nom|name|titre|title|projet)$/i.test(x); }) || cp.find(function (x) { return x !== 'manualSort'; }) || 'Nom';
+  }
+  function choisir(cle, options) {
+    var el = h('select', { id: 'cfg_' + cle });
+    var vals = options.slice();
+    if (vals.indexOf(c[cle]) < 0) vals.unshift(c[cle]);
+    vals.forEach(function (v) {
+      el.appendChild(h('option', { value: v, selected: v === c[cle] }, options.indexOf(v) < 0 ? v + ' (à créer)' : v));
+    });
+    champs[cle] = el;
+    return el;
+  }
+  function bloc(titre, cleTable, colonnes) {
+    var zone = h('div', {});
+    var sel = choisir(cleTable, existantes);
+    function maj() {
+      vider(zone);
+      var t = tables[sel.value];
+      var opts = t ? Object.keys(t.cols).filter(function (x) { return x !== 'manualSort' && !/^gristHelper/.test(x); }) : [];
+      colonnes.forEach(function (col) {
+        zone.appendChild(h('div', { class: 'ligne' }, h('label', {}, col[1]), choisir(col[0], opts)));
+      });
+    }
+    sel.addEventListener('change', function () { c[cleTable] = sel.value; maj(); });
+    maj();
+    return h('fieldset', {}, h('legend', {}, titre), h('div', { class: 'ligne' }, h('label', {}, 'Table'), sel), zone);
+  }
+  var btn = h('button', { class: 'primaire', id: 'installer' }, 'Créer les éléments manquants');
+  btn.addEventListener('click', async function () {
+    btn.disabled = true; btn.textContent = 'Création en cours…';
+    try {
+      Object.keys(champs).forEach(function (k) { c[k] = champs[k].value; });
+      if (idProjet && c.projets !== idProjet) throw new Error('Le widget doit être posé sur la table des projets (' + idProjet + ' est sélectionnée).');
+      await creerSchema(c);
+      CFG = c;
+      await grist.widgetApi.setOption('config', c);
+      toast('Tables prêtes.');
+      await demarrer();
+    } catch (e) { erreur(e); btn.disabled = false; btn.textContent = 'Réessayer'; }
+  });
+  fil.appendChild(h('div', { class: 'boite', style: 'margin:auto' },
+    h('h3', {}, 'Installation'),
+    h('p', {}, 'Indiquez vos tables existantes. Les tables « Messages » et « Documents » ainsi que les colonnes et formules manquantes seront créées.'),
+    bloc('Projets', 'projets', [['projetNom', 'Nom']]),
+    bloc('Contacts', 'contacts', [['contactNom', 'Nom'], ['contactEmail', 'Email'], ['contactTel', 'Téléphone']]),
+    bloc('Modèles', 'modeles', [['modeleNom', 'Nom'], ['modeleContenu', 'Contenu']]),
+    btn));
+}
+
+/* ───────────────────────── Chargement ───────────────────────── */
+
+async function demarrer() {
+  CFG = CFG || await grist.widgetApi.getOption('config');
+  var tables = await meta();
+  var idTable = await grist.selectedTable.getTableId();
+  var sc = CFG && schema(CFG, '', 'UTC');
+  if (!CFG || manquants(sc, tables).length) { S.pret = false; return ecranInstallation(tables); }
+  if (idTable !== CFG.projets) {
+    vider($('fil')).appendChild(h('p', { class: 'vide' }, 'Posez ce widget sur la table « ' + CFG.projets + ' », sélectionnée par la liste des projets.'));
+    return;
+  }
+  S.cols = tables;
+  S.pret = true;
+  await recharger();
+}
+
+var chargement = null, aRecharger = false;
+/** Relit les tables ; les demandes simultanées sont regroupées. */
+function recharger() {
+  if (chargement) { aRecharger = true; return chargement; }
+  chargement = (async function () {
+    do {
+      aRecharger = false;
+      var avant = ecritures;
+      await lire();
+      // Une écriture a eu lieu pendant la lecture : les données peuvent être périmées.
+      if (avant !== ecritures) aRecharger = true;
+    } while (aRecharger);
+    afficher();
+  })().finally(function () { chargement = null; });
+  return chargement;
+}
+
+async function lire() {
+  var noms = [CFG.projets, CFG.contacts, CFG.modeles, 'Messages', 'Documents'];
+  var res = await Promise.all(noms.map(function (n) { return grist.docApi.fetchTable(n); }));
+  S.data = {
+    projets: lignes(res[0]), contacts: lignes(res[1]), modeles: lignes(res[2]),
+    messages: lignes(res[3]), documents: lignes(res[4])
+  };
+  S.projet = parId(S.data.projets)[S.projetId] || null;
+  try { S.token = await grist.docApi.getAccessToken({ readOnly: true }); } catch (e) { S.token = null; }
+}
+
+var msg = function (id) { return S.data.messages.find(function (m) { return m.id === id; }); };
+var doc = function (id) { return S.data.documents.find(function (d) { return d.id === id; }); };
+var nomContact = function (k) { return k[CFG.contactNom] || k[CFG.contactEmail] || k[CFG.contactTel] || ('#' + k.id); };
+var nomProjet = function (p) { return p[CFG.projetNom] || ('#' + p.id); };
+
+/** Documents qui remplacent celui-ci, suivis jusqu'aux dernières versions. */
+function dernieresVersions(id) {
+  var vus = {}, fin = [];
+  (function suivre(x) {
+    var suivants = S.data.documents.filter(function (d) { return ids(d.remplace).indexOf(x) >= 0; });
+    if (!suivants.length) { if (x !== id) fin.push(doc(x)); return; }
+    suivants.forEach(function (d) { if (!vus[d.id]) { vus[d.id] = true; suivre(d.id); } });
+  })(id);
+  return fin.filter(Boolean);
+}
+
+function urlDoc(d) {
+  var pj = ids(d.fichier)[0];
+  if (d.lien_externe) return d.lien_externe;
+  return pj && S.token ? S.token.baseUrl + '/attachments/' + pj + '/download?auth=' + encodeURIComponent(S.token.token) : null;
+}
+
+function lienDoc(d) {
+  var u = urlDoc(d);
+  return u ? h('a', { href: u, target: '_blank', rel: 'noopener' }, d.nom || 'document') : h('span', {}, d.nom || 'document');
+}
+
+/** Pastille d'une pièce jointe : barrée avec lien vers la nouvelle version si remplacée. */
+function pastille(d) {
+  var suivants = dernieresVersions(d.id);
+  var el = h('span', { class: 'pj', 'data-doc': d.id }, '📎');
+  if (suivants.length) {
+    var u = urlDoc(d);
+    el.appendChild(h('s', {}, u ? h('a', { href: u, target: '_blank', rel: 'noopener', style: 'color:inherit' }, d.nom) : d.nom));
+    suivants.forEach(function (n) { el.appendChild(h('span', {}, '→ ', lienDoc(n))); });
+  } else {
+    el.appendChild(lienDoc(d));
+  }
+  return el;
+}
+
+/* ───────────────────────── Affichage ───────────────────────── */
+
+function afficher() {
+  $('titre').textContent = S.projet ? nomProjet(S.projet) : 'Messagerie';
+  $('nouveau').disabled = !S.projet;
+  $('ongletMessages').className = S.onglet === 'messages' ? 'actif' : '';
+  $('ongletDocuments').className = S.onglet === 'documents' ? 'actif' : '';
+  var fil = $('fil');
+  var bas = fil.scrollHeight - fil.scrollTop - fil.clientHeight < 60;
+  var pos = fil.scrollTop;
+  vider(fil);
+  if (!S.projet) {
+    fil.appendChild(h('p', { class: 'vide' }, 'Sélectionnez un projet.'));
+    fermerEditeur();
+    return;
+  }
+  if (S.onglet === 'documents') afficherDocuments(fil); else afficherMessages(fil);
+  fil.scrollTop = bas ? fil.scrollHeight : pos;
+  if (S.msgId) {
+    var m = msg(S.msgId);
+    if (m && ids(m.projets).indexOf(S.projetId) >= 0) remplirEditeur(m); else fermerEditeur();
+  }
+}
+
+function afficherMessages(fil) {
+  var liste_ = S.data.messages.filter(function (m) { return ids(m.projets).indexOf(S.projetId) >= 0; })
+    .sort(function (a, b) { return secondes(a.cree_le) - secondes(b.cree_le) || a.id - b.id; });
+  if (!liste_.length) { fil.appendChild(h('p', { class: 'vide' }, 'Aucun message pour ce projet.')); return; }
+  var contacts = parId(S.data.contacts);
+  liste_.forEach(function (m) {
+    var statut = m.statut || 'brouillon';
+    var cls = 'bulle' + (statut === 'brouillon' ? ' brouillon' : '') + (/envoyé/.test(statut) ? ' envoye' : '') + (m.visibilite === 'externe' ? ' externe' : '');
+    var dest = ids(m.destinataires).map(function (i) { return contacts[i] && nomContact(contacts[i]); }).filter(Boolean);
+    var pjs = ids(m.pieces_jointes).map(doc).filter(Boolean);
+    fil.appendChild(h('article', { class: cls, 'data-msg': m.id },
+      h('div', { class: 'meta' },
+        h('b', {}, m.sujet || '(sans sujet)'),
+        h('span', { class: 'badge' }, statut),
+        h('span', { class: 'badge' }, m.visibilite || 'interne'),
+        h('button', { class: 'lien', 'data-modifier': m.id, onclick: function () { ouvrir(m.id); } }, 'Modifier')),
+      h('div', { class: 'meta' }, [m.cree_par, dateFr(m.cree_le)].filter(Boolean).join(' · ') + (dest.length ? ' → ' + dest.join(', ') : '')),
+      blocMd(m.contenu),
+      pjs.length ? h('div', { class: 'pjs' }, pjs.map(pastille)) : null));
+  });
+}
+
+function afficherDocuments(fil) {
+  var docs = S.data.documents.filter(function (d) { return ids(d.projets).indexOf(S.projetId) >= 0; });
+  if (!docs.length) { fil.appendChild(h('p', { class: 'vide' }, 'Aucun document pour ce projet.')); return; }
+  docs.sort(function (a, b) { return secondes(b.cree_le) - secondes(a.cree_le) || b.id - a.id; });
+  fil.appendChild(h('table', { class: 'docs' },
+    h('thead', {}, h('tr', {}, ['Document', 'Type', 'Créé', ''].map(function (x) { return h('th', {}, x); }))),
+    h('tbody', {}, docs.map(function (d) {
+      var remplace = dernieresVersions(d.id).length;
+      return h('tr', {},
+        h('td', {}, pastille(d)),
+        h('td', {}, d.type || ''),
+        h('td', {}, [dateFr(d.cree_le), d.cree_par].filter(Boolean).join(' · ')),
+        h('td', {}, remplace ? 'remplacé' : h('button', { class: 'lien', 'data-remplacer': d.id, onclick: function () { choisirFichiers(d.id); } }, 'Remplacer')));
+    }))));
+}
+
+/* ───────────────────────── Éditeur ───────────────────────── */
+
+var mde = null;
+var sale = {};      // champs modifiés non enregistrés
+var minuteur = null, enCours = Promise.resolve();
+var attente = 0, ecritures = 0;  // enregistrements non terminés / compteur d'écritures
+
+function initEditeur() {
+  mde = new EasyMDE({
+    element: $('contenu'), autoDownloadFontAwesome: false, spellChecker: false, status: false,
+    minHeight: '130px',
+    toolbar: ['bold', 'italic', 'heading', '|', 'quote', 'unordered-list', 'ordered-list', 'table', 'link', '|', 'preview', 'guide'],
+    previewRender: htmlSur
+  });
+  mde.codemirror.on('change', function (cm, ch) {
+    if (ch.origin !== 'setValue') modifier('contenu', mde.value());
+  });
+  $('sujet').addEventListener('input', function () { modifier('sujet', this.value); });
+  $('statut').addEventListener('change', function () { modifier('statut', this.value); enregistrer(); });
+  $('visibilite').addEventListener('change', function () { modifier('visibilite', this.value); enregistrer(); });
+  $('modele').addEventListener('change', function () { appliquerModele(Number(this.value)).catch(erreur); });
+  STATUTS.forEach(function (s) { $('statut').appendChild(h('option', { value: s }, s)); });
+  VISIBILITES.forEach(function (s) { $('visibilite').appendChild(h('option', { value: s }, s)); });
+  TYPES_DOC.forEach(function (s) { $('typeDoc').appendChild(h('option', { value: s, selected: s === 'autre' }, s)); });
+}
+
+function modifier(champ, valeur) {
+  if (!S.msgId) return;
+  sale[champ] = valeur;
+  $('etat').textContent = 'Modifié…';
+  clearTimeout(minuteur);
+  minuteur = setTimeout(enregistrer, 900);
+}
+
+/** Enregistre les champs en attente. Les écritures sont faites une par une. */
+function enregistrer() {
+  clearTimeout(minuteur);
+  var id = S.msgId, champs = sale;
+  sale = {};
+  var utile = id && Object.keys(champs).length;
+  if (utile) { attente++; ecritures++; }
+  enCours = enCours.then(async function () {
+    if (!id || !Object.keys(champs).length) return;
+    try {
+      await appliquer([['UpdateRecord', 'Messages', id, champs]]);
+      var m = msg(id);
+      if (m) Object.assign(m, champs);
+      if (!Object.keys(sale).length) $('etat').textContent = 'Enregistré';
+    } catch (e) {
+      if (S.msgId === id) sale = Object.assign(champs, sale);
+      $('etat').textContent = 'Non enregistré';
+      erreur(e);
+    } finally {
+      attente--;
+      ecritures++;
+    }
+  });
+  return enCours;
+}
+
+async function ecrireMessage(champs) {
+  await enregistrer();
+  await appliquer([['UpdateRecord', 'Messages', S.msgId, champs]]);
+  await recharger();
+}
+
+function ouvrir(id) {
+  if (S.msgId && S.msgId !== id) enregistrer();
+  S.msgId = id;
+  $('editeur').hidden = false;
+  $('etat').textContent = '';
+  $('menuEnvoyer').open = false;
+  var m = msg(id);
+  remplirEditeur(m, true);
+  mde.codemirror.refresh();
+}
+
+function fermerEditeur() {
+  if (!S.msgId) return;
+  enregistrer();
+  S.msgId = null;
+  $('editeur').hidden = true;
+}
+
+function puces(zone, valeurs, tous, nom, libelle, surChangement) {
+  vider(zone);
+  var index = parId(tous);
+  valeurs.forEach(function (i) {
+    if (!index[i]) return;
+    zone.appendChild(h('span', { class: 'puce' }, nom(index[i]),
+      h('button', { class: 'lien', title: 'Retirer', onclick: function () { surChangement(valeurs.filter(function (x) { return x !== i; })); } }, '✕')));
+  });
+  var sel = h('select', { 'data-ajout': libelle }, h('option', { value: '' }, '+ ' + libelle));
+  tous.filter(function (r) { return valeurs.indexOf(r.id) < 0; }).forEach(function (r) {
+    sel.appendChild(h('option', { value: r.id }, nom(r)));
+  });
+  sel.addEventListener('change', function () { if (sel.value) surChangement(valeurs.concat(Number(sel.value))); });
+  zone.appendChild(sel);
+}
+
+function remplirEditeur(m, force) {
+  var actif = document.activeElement;
+  if (!force && attente) return;  // ne pas écraser la saisie avec une version pas encore à jour
+  if (force || (!('sujet' in sale) && actif !== $('sujet'))) $('sujet').value = m.sujet || '';
+  if (force || (!('contenu' in sale) && mde.value() !== (m.contenu || ''))) mde.value(m.contenu || '');
+  if (!('statut' in sale)) $('statut').value = m.statut || 'brouillon';
+  if (!('visibilite' in sale)) $('visibilite').value = m.visibilite || 'interne';
+
+  puces($('projets'), ids(m.projets), S.data.projets, nomProjet, 'projet', function (v) {
+    if (!v.length) return toast('Un message doit rester lié à un projet.', true);
+    var docs = ids(m.pieces_jointes).map(doc).filter(Boolean);
+    enregistrer().then(function () {
+      return appliquer([['UpdateRecord', 'Messages', m.id, { projets: liste(v) }]].concat(docs.map(function (d) {
+        return ['UpdateRecord', 'Documents', d.id, { projets: liste(union(ids(d.projets), v)) }];
+      })));
+    }).then(recharger).catch(erreur);
+  });
+
+  // Les contacts des projets du message sont proposés en premier.
+  var projetsMsg = ids(m.projets);
+  var contacts = S.data.contacts.slice().sort(function (a, b) {
+    var pa = ids(a.projets).some(function (x) { return projetsMsg.indexOf(x) >= 0; }) ? 0 : 1;
+    var pb = ids(b.projets).some(function (x) { return projetsMsg.indexOf(x) >= 0; }) ? 0 : 1;
+    return pa - pb || String(nomContact(a)).localeCompare(String(nomContact(b)));
+  });
+  puces($('destinataires'), ids(m.destinataires), contacts, nomContact, 'destinataire', function (v) {
+    ecrireMessage({ destinataires: liste(v) }).catch(erreur);
+  });
+
+  var mod = vider($('modele'));
+  mod.appendChild(h('option', { value: 0 }, '— aucun —'));
+  S.data.modeles.forEach(function (x) {
+    mod.appendChild(h('option', { value: x.id, selected: x.id === m.modele }, x[CFG.modeleNom] || ('#' + x.id)));
+  });
+
+  var zone = vider($('pjs'));
+  ids(m.pieces_jointes).map(doc).filter(Boolean).forEach(function (d) {
+    var p = pastille(d);
+    if (!dernieresVersions(d.id).length) {
+      p.appendChild(h('button', { class: 'lien', 'data-remplacer': d.id, onclick: function () { choisirFichiers(d.id); } }, 'Remplacer'));
+    }
+    p.appendChild(h('button', { class: 'lien', title: 'Retirer du message', onclick: function () {
+      ecrireMessage({ pieces_jointes: liste(ids(msg(S.msgId).pieces_jointes).filter(function (x) { return x !== d.id; })) }).catch(erreur);
+    } }, '✕'));
+    zone.appendChild(p);
+  });
+
+  var ex = vider($('existant'));
+  ex.appendChild(h('option', { value: '' }, '+ document existant'));
+  S.data.documents.filter(function (d) {
+    return ids(d.projets).some(function (x) { return projetsMsg.indexOf(x) >= 0; }) &&
+      ids(m.pieces_jointes).indexOf(d.id) < 0 && !dernieresVersions(d.id).length;
+  }).forEach(function (d) { ex.appendChild(h('option', { value: d.id }, d.nom || ('#' + d.id))); });
+}
+
+function union(a, b) { return a.concat(b.filter(function (x) { return a.indexOf(x) < 0; })); }
+
+async function nouveauMessage(extra) {
+  await enregistrer();
+  // « contenu » et « destinataires » sont laissés aux formules d'initialisation Grist.
+  var champs = Object.assign({ sujet: '', projets: liste([S.projetId]), statut: 'brouillon', visibilite: 'interne' }, extra || {});
+  var res = await appliquer([['AddRecord', 'Messages', null, champs]]);
+  var id = res.retValues[0];
+  await recharger();
+  S.onglet = 'messages';
+  S.msgId = null;
+  afficher();
+  ouvrir(id);
+  $('fil').scrollTop = $('fil').scrollHeight;
+  return id;
+}
+
+async function appliquerModele(modeleId) {
+  var m = msg(S.msgId);
+  var texte = mde.value().trim();
+  if (modeleId && texte && !(await demander('Le modèle remplacera le texte actuel. Continuer ?', 'Appliquer'))) {
+    $('modele').value = m.modele || 0;
+    return;
+  }
+  await enregistrer();
+  // Repasser par 0 permet de réappliquer le même modèle.
+  if (modeleId && m.modele === modeleId) await appliquer([['UpdateRecord', 'Messages', m.id, { modele: 0 }]]);
+  await appliquer([['UpdateRecord', 'Messages', m.id, { modele: modeleId }]]);
+  await recharger();
+  if (modeleId) {
+    mde.value(msg(S.msgId).contenu || '');
+    await ajouterLiens(ids(msg(S.msgId).pieces_jointes));
+  }
+}
+
+/* ───────────────────────── Liens et pièces jointes ───────────────────────── */
+
+var ENTETE_PJ = 'Pièces jointes :';
+function ligneLien(d) { return '- ' + String(d.nom || 'document').replace(/\n/g, ' ') + ' : ' + d.lien_externe; }
+function contientUrl(texte, url) { return texte.split(/\s+/).indexOf(url) >= 0; }
+
+function avecLiens(texte, docs) {
+  var nouvelles = docs.filter(function (d) { return d.lien_externe && !contientUrl(texte, d.lien_externe); }).map(ligneLien);
+  if (!nouvelles.length) return texte;
+  var t = texte.replace(/\s+$/, '');
+  var dernierBloc = t.slice(t.lastIndexOf('\n\n') + 1).trim();
+  if (dernierBloc.indexOf(ENTETE_PJ) === 0) return t + '\n' + nouvelles.join('\n');
+  return (t ? t + '\n\n' : '') + ENTETE_PJ + '\n\n' + nouvelles.join('\n');
+}
+
+/** Ajoute à la fin du message les liens des documents qui n'y figurent pas encore. */
+async function ajouterLiens(docIds) {
+  if (!S.msgId) return;
+  var avant = mde.value();
+  var apres = avecLiens(avant, docIds.map(doc).filter(Boolean));
+  if (apres === avant) return;
+  mde.value(apres);
+  modifier('contenu', apres);
+  await enregistrer();
+  await recharger();
+}
+
+function insererLiens() {
+  var docs = ids(msg(S.msgId).pieces_jointes).map(doc).filter(function (d) {
+    return d && d.lien_externe && !dernieresVersions(d.id).length;
+  });
+  if (!docs.length) return toast('Aucune pièce jointe avec un lien.');
+  mde.codemirror.replaceSelection('\n' + docs.map(ligneLien).join('\n') + '\n');
+  mde.codemirror.focus();
+}
+
+async function televerser(fichier) {
+  var tok = await grist.docApi.getAccessToken({ readOnly: false });
+  var fd = new FormData();
+  fd.append('upload', fichier, fichier.name);
+  var res = await fetch(tok.baseUrl + '/attachments?auth=' + encodeURIComponent(tok.token), {
+    method: 'POST', body: fd, headers: { 'X-Requested-With': 'XMLHttpRequest' }
+  });
+  if (!res.ok) throw new Error('envoi de « ' + fichier.name + ' » refusé (' + res.status + ') ' + (await res.text()).slice(0, 200));
+  return (await res.json())[0];
+}
+
+/** Envoie un fichier et crée la ligne correspondante dans Documents. */
+async function creerDocument(fichier, type, projets, remplaceId) {
+  var pj = await televerser(fichier);
+  var champs = { nom: fichier.name, type: type, projets: liste(projets) };
+  // Contournement pour les non-propriétaires : identifiants dans « fichier_ids », relus par une formule.
+  if (S.cols.Documents.cols.fichier_ids) champs.fichier_ids = liste([String(pj)]);
+  else champs.fichier = liste([pj]);
+  if (remplaceId) champs.remplace = liste([remplaceId]);
+  var res = await appliquer([['AddRecord', 'Documents', null, champs]]);
+  return res.retValues[0];
+}
+
+var cibleRemplacement = null;
+function choisirFichiers(remplaceId) {
+  cibleRemplacement = remplaceId || null;
+  $('fichier').multiple = !remplaceId;
+  $('fichier').value = '';
+  $('fichier').click();
+}
+
+async function surFichiers(fichiers) {
+  var ancienId = cibleRemplacement;
+  cibleRemplacement = null;
+  if (!fichiers.length) return;
+  toast('Envoi en cours…');
+  await enregistrer();
+  var msgId = S.msgId;
+  var m = msgId && msg(msgId);
+  var ancien = ancienId && doc(ancienId);
+  var projets = ancien ? union(ids(ancien.projets), m ? ids(m.projets) : [S.projetId]) : (m ? ids(m.projets) : [S.projetId]);
+  var type = ancien ? ancien.type : $('typeDoc').value;
+  var nouveaux = [];
+  for (var f of fichiers) nouveaux.push(await creerDocument(f, type, projets, ancienId));
+
+  // Un message n'est modifié que s'il est encore à l'état de brouillon
+  // (un remplacement ne réécrit pas l'historique des messages envoyés).
+  var brouillon = m && (m.statut || 'brouillon') === 'brouillon';
+  if (m && (!ancien || (brouillon && ids(m.pieces_jointes).indexOf(ancienId) >= 0))) {
+    var pjs = ids(m.pieces_jointes);
+    if (ancien) pjs = pjs.filter(function (x) { return x !== ancienId; });
+    await appliquer([['UpdateRecord', 'Messages', msgId, { pieces_jointes: liste(pjs.concat(nouveaux)) }]]);
+    await recharger();
+    var texte = mde.value();
+    var nouveau = doc(nouveaux[0]);
+    if (ancien && ancien.lien_externe && contientUrl(texte, ancien.lien_externe) &&
+        await demander('Mettre à jour dans le texte le lien de « ' + ancien.nom + ' » vers la nouvelle version ?', 'Mettre à jour')) {
+      var ancienneLigne = ligneLien(ancien);
+      texte = texte.split(ancienneLigne).join(ligneLien(nouveau)).split(ancien.lien_externe).join(nouveau.lien_externe);
+      mde.value(texte);
+      modifier('contenu', texte);
+      await enregistrer();
+      await recharger();
+    } else {
+      await ajouterLiens(nouveaux);
+    }
+  } else {
+    await recharger();
+  }
+  toast(nouveaux.length > 1 ? nouveaux.length + ' documents ajoutés.' : 'Document ajouté.');
+}
+
+/* ───────────────────────── Envoi ───────────────────────── */
+
+async function preparerEnvoi() {
+  var zone = vider($('panneauEnvoyer'));
+  zone.appendChild(h('h4', {}, 'Préparation…'));
+  await enregistrer();
+  await recharger();
+  var id = S.msgId, m = msg(id);
+  if (!m) return;
+  vider(zone);
+  var fermer = function () { $('menuEnvoyer').open = false; };
+  var marquer = function (statut, extra) {
+    fermer();
+    ecrireMessage(Object.assign({ statut: statut }, extra || {})).then(function () {
+      toast('Statut : ' + statut + '. Vous pouvez le repasser en brouillon.');
+    }).catch(erreur);
+  };
+  var bouton = function (nom, texte, action) { return h('button', { 'data-envoi': nom, onclick: action }, texte); };
+
+  zone.appendChild(h('h4', {}, 'Publier'));
+  zone.appendChild(bouton('interne', 'Commentaire interne', function () { marquer('publié', { visibilite: 'interne' }); }));
+  zone.appendChild(bouton('externe', 'Commentaire externe', function () { marquer('publié', { visibilite: 'externe' }); }));
+
+  var tropLong = function (url) { return url.length > 2000; };
+  var avertir = function () {
+    return h('button', { onclick: function () {
+      navigator.clipboard.writeText(m.contenu || '').then(function () { toast('Texte copié.'); }, function () { toast('Copie impossible dans ce navigateur.', true); });
+    } }, '⚠ Lien très long, il peut être tronqué. Copier le texte');
+  };
+  var externe = function (nom, texte, url, statut) {
+    return h('a', { 'data-envoi': nom, href: url, target: '_blank', rel: 'noopener', onclick: function () { setTimeout(function () { marquer(statut); }, 0); } }, texte);
+  };
+
+  zone.appendChild(h('h4', {}, 'Email'));
+  if (/^mailto:/i.test(m.lien_email || '')) {
+    zone.appendChild(externe('email', 'Ouvrir dans la messagerie', m.lien_email, 'email envoyé'));
+    if (tropLong(m.lien_email)) zone.appendChild(avertir());
+  } else zone.appendChild(h('button', { disabled: true }, 'Aucun destinataire avec email'));
+
+  zone.appendChild(h('h4', {}, 'WhatsApp'));
+  var wa = String(m.liens_whatsapp || '').split('\n').map(function (l) {
+    var i = l.indexOf('|');
+    return { nom: l.slice(0, i), url: l.slice(i + 1) };
+  }).filter(function (x) { return /^https:\/\/wa\.me\//.test(x.url); });
+  wa.forEach(function (x) { zone.appendChild(externe('whatsapp', x.nom, x.url, 'whatsapp envoyé')); });
+  if (!wa.length) zone.appendChild(h('button', { disabled: true }, 'Aucun destinataire avec téléphone'));
+  else if (wa.some(function (x) { return tropLong(x.url); })) zone.appendChild(avertir());
+
+  zone.appendChild(h('h4', {}, 'Exporter en document'));
+  [['md', 'Markdown (.md)'], ['pdf', 'PDF (.pdf)'], ['docx', 'Word (.docx)']].forEach(function (f) {
+    zone.appendChild(bouton(f[0], f[1], function () { fermer(); exporter(f[0]).catch(erreur); }));
+  });
+}
+
+/* ───────────────────────── Exports ───────────────────────── */
+
+var scripts = {};
+function charger(url) {
+  scripts[url] = scripts[url] || new Promise(function (ok, ko) {
+    var s = document.createElement('script');
+    s.src = url; s.onload = ok;
+    s.onerror = function () { delete scripts[url]; s.remove(); ko(new Error('bibliothèque introuvable : ' + url)); };
+    document.head.appendChild(s);
+  });
+  return scripts[url];
+}
+var CDN = 'https://cdn.jsdelivr.net/npm/';
+
+async function enPdf(titre, md) {
+  await charger(CDN + 'pdfmake@0.2.23/build/pdfmake.min.js');
+  await charger(CDN + 'pdfmake@0.2.23/build/vfs_fonts.js');
+  await charger(CDN + 'html-to-pdfmake@2.6.3/browser.js');
+  var tmp = document.createElement('template');
+  tmp.innerHTML = htmlSur(md);
+  // Les images distantes ne sont pas intégrées : on garde leur texte et leur adresse.
+  tmp.content.querySelectorAll('img').forEach(function (i) {
+    i.replaceWith(document.createTextNode((i.alt || 'image') + ' (' + i.getAttribute('src') + ')'));
+  });
+  var corps = window.htmlToPdfmake(tmp.innerHTML);
+  return new Promise(function (ok, ko) {
+    try {
+      window.pdfMake.createPdf({
+        content: [{ text: titre, fontSize: 18, bold: true, margin: [0, 0, 0, 12] }].concat(corps),
+        defaultStyle: { fontSize: 11, lineHeight: 1.2 }
+      }).getBlob(ok);
+    } catch (e) { ko(e); }
+  });
+}
+
+async function enDocx(titre, md) {
+  await charger(CDN + 'docx@9.22.0/dist/index.iife.js');
+  var D = window.docx;
+  var decode = function (s) { var t = document.createElement('textarea'); t.innerHTML = s; return t.value; };
+  function texte(t, style) { return new D.TextRun(Object.assign({ text: decode(t) }, style)); }
+  function enligne(tokens, style) {
+    var out = [];
+    (tokens || []).forEach(function (t) {
+      if (t.type === 'strong') out.push.apply(out, enligne(t.tokens, Object.assign({}, style, { bold: true })));
+      else if (t.type === 'em') out.push.apply(out, enligne(t.tokens, Object.assign({}, style, { italics: true })));
+      else if (t.type === 'del') out.push.apply(out, enligne(t.tokens, Object.assign({}, style, { strike: true })));
+      else if (t.type === 'codespan') out.push(texte(t.text, Object.assign({}, style, { font: 'Courier New' })));
+      else if (t.type === 'br') out.push(new D.TextRun({ break: 1 }));
+      else if (t.type === 'link' && /^(https?|mailto):/i.test(t.href)) {
+        out.push(new D.ExternalHyperlink({ link: t.href, children: enligne(t.tokens, Object.assign({}, style, { style: 'Hyperlink' })) }));
+      } else if (t.tokens) out.push.apply(out, enligne(t.tokens, style));
+      else {
+        String(t.text || t.raw || '').split('\n').forEach(function (l, i) {
+          if (i) out.push(new D.TextRun({ break: 1 }));
+          out.push(texte(l, style));
+        });
+      }
+    });
+    return out;
+  }
+  var numerotations = [];
+  function blocs(tokens, niveau, retrait) {
+    var out = [];
+    var base = retrait ? { indent: { left: retrait } } : {};
+    (tokens || []).forEach(function (t) {
+      if (t.type === 'heading') out.push(new D.Paragraph({ heading: 'Heading' + Math.min(t.depth, 6), children: enligne(t.tokens) }));
+      else if (t.type === 'paragraph' || t.type === 'text') out.push(new D.Paragraph(Object.assign({ spacing: { after: 120 }, children: enligne(t.tokens || [t]) }, base)));
+      else if (t.type === 'blockquote') out.push.apply(out, blocs(t.tokens, niveau, retrait + 500));
+      else if (t.type === 'code') t.text.split('\n').forEach(function (l) { out.push(new D.Paragraph(Object.assign({ children: [new D.TextRun({ text: l, font: 'Courier New', size: 18 })] }, base))); });
+      else if (t.type === 'hr') out.push(new D.Paragraph({ border: { bottom: { style: 'single', size: 6, color: '999999' } } }));
+      else if (t.type === 'list') {
+        var ref = null;
+        if (t.ordered) {
+          ref = 'num' + numerotations.length;
+          numerotations.push({ reference: ref, levels: [0, 1, 2, 3, 4].map(function (n) {
+            return { level: n, format: 'decimal', text: '%' + (n + 1) + '.', start: n === niveau ? (t.start || 1) : 1, style: { paragraph: { indent: { left: 720 * (n + 1), hanging: 360 } } } };
+          }) });
+        }
+        t.items.forEach(function (it) {
+          var tete = it.tokens[0] && (it.tokens[0].type === 'text' || it.tokens[0].type === 'paragraph') ? it.tokens[0] : null;
+          var opts = { children: tete ? enligne(tete.tokens || [tete]) : [] };
+          if (ref) opts.numbering = { reference: ref, level: Math.min(niveau, 4) };
+          else opts.bullet = { level: Math.min(niveau, 4) };
+          out.push(new D.Paragraph(opts));
+          out.push.apply(out, blocs(it.tokens.slice(tete ? 1 : 0).filter(function (x) { return x.type !== 'space'; }), niveau + 1, retrait));
+        });
+      } else if (t.type === 'table') {
+        var rang = function (cellules, entete) {
+          return new D.TableRow({ tableHeader: entete, children: cellules.map(function (c) {
+            return new D.TableCell({ children: [new D.Paragraph({ children: enligne(c.tokens, entete ? { bold: true } : {}) })] });
+          }) });
+        };
+        out.push(new D.Table({ width: { size: 100, type: 'pct' }, rows: [rang(t.header, true)].concat(t.rows.map(function (r) { return rang(r, false); })) }));
+        out.push(new D.Paragraph({}));
+      } else if (t.type !== 'space' && t.raw) out.push(new D.Paragraph({ children: [texte(t.raw.trim())] }));
+    });
+    return out;
+  }
+  var enfants = [new D.Paragraph({ heading: 'Title', children: [new D.TextRun(titre)] })].concat(blocs(marked.lexer(md || '', { gfm: true }), 0, 0));
+  return D.Packer.toBlob(new D.Document({ numbering: { config: numerotations }, sections: [{ children: enfants }] }));
+}
+
+async function exporter(format) {
+  var m = msg(S.msgId);
+  var titre = m.sujet || 'Message';
+  toast('Export ' + format.toUpperCase() + ' en cours…');
+  var blob;
+  if (format === 'md') blob = new Blob(['# ' + titre + '\n\n' + (m.contenu || '') + '\n'], { type: 'text/markdown' });
+  else if (format === 'pdf') blob = await enPdf(titre, m.contenu || '');
+  else blob = await enDocx(titre, m.contenu || '');
+  var nom = titre.replace(/[\\/:*?"<>|\n]+/g, ' ').trim().slice(0, 80) + '.' + format;
+  var projets = ids(m.projets), visibilite = m.visibilite || 'interne';
+  var docId = await creerDocument(new File([blob], nom, { type: blob.type }), 'message', projets, null);
+  await recharger();
+  // Nouveau brouillon portant le document ; le message d'origine reste intact.
+  await nouveauMessage({ sujet: titre, projets: liste(projets), visibilite: visibilite, pieces_jointes: liste([docId]) });
+  await ajouterLiens([docId]);
+  toast('Document « ' + nom + ' » enregistré et joint à un nouveau brouillon.');
+}
+
+/* ───────────────────────── Démarrage ───────────────────────── */
+
+function choisirProjet(record) {
+  var id = record && typeof record.id === 'number' ? record.id : null;
+  if (id !== S.projetId) {
+    fermerEditeur();
+    S.projetId = id;
+    $('fil').scrollTop = 1e9;
+  }
+  if (S.pret) recharger().catch(erreur);
+}
+
+initEditeur();
+$('nouveau').addEventListener('click', function () {
+  this.disabled = true;
+  nouveauMessage().catch(erreur).finally(function () { $('nouveau').disabled = !S.projet; });
+});
+$('actualiser').addEventListener('click', function () { (S.pret ? recharger() : demarrer()).catch(erreur); });
+$('fermer').addEventListener('click', function () { fermerEditeur(); enCours.then(recharger).catch(erreur); });
+$('ongletMessages').addEventListener('click', function () { S.onglet = 'messages'; if (S.pret) afficher(); });
+$('ongletDocuments').addEventListener('click', function () { S.onglet = 'documents'; if (S.pret) afficher(); });
+$('joindre').addEventListener('click', function () { choisirFichiers(null); });
+$('fichier').addEventListener('change', function () { surFichiers(Array.from(this.files)).catch(erreur); });
+$('liens').addEventListener('click', insererLiens);
+$('existant').addEventListener('change', function () {
+  var id = Number(this.value);
+  if (!id) return;
+  ecrireMessage({ pieces_jointes: liste(ids(msg(S.msgId).pieces_jointes).concat(id)) })
+    .then(function () { return ajouterLiens([id]); }).catch(erreur);
+});
+$('menuEnvoyer').querySelector('summary').addEventListener('click', function () {
+  if (!$('menuEnvoyer').open) preparerEnvoi().catch(erreur);
+});
+window.addEventListener('blur', function () { if (Object.keys(sale).length) enregistrer(); });
+
+grist.ready({ requiredAccess: 'full', onEditOptions: function () {
+  meta().then(function (t) { S.pret = false; fermerEditeur(); return ecranInstallation(t); }).catch(erreur);
+} });
+grist.onRecord(choisirProjet, { includeColumns: 'normal' });
+grist.onNewRecord(function () { choisirProjet(null); });
+demarrer().catch(erreur);
+
+})();
+</script>
+</body>
+</html>
